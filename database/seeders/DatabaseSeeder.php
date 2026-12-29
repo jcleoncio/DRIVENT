@@ -5,6 +5,8 @@ namespace Database\Seeders;
 use App\Models\User;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Str;
+use Spatie\Permission\Models\Role;
 
 class DatabaseSeeder extends Seeder
 {
@@ -15,11 +17,28 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        // User::factory(10)->create();
+        foreach (['customer', 'staff', 'admin'] as $roleName) {
+            Role::findOrCreate($roleName, 'web');
+        }
 
-        User::factory()->create([
-            'name' => 'Test User',
-            'email' => 'test@example.com',
-        ]);
+        $adminName = env('ADMIN_NAME');
+        $adminEmail = env('ADMIN_EMAIL');
+        $adminPassword = env('ADMIN_PASSWORD');
+
+        if (! is_string($adminName) || $adminName === ''
+            || ! is_string($adminEmail) || $adminEmail === ''
+            || ! is_string($adminPassword) || $adminPassword === '') {
+            return;
+        }
+
+        $admin = User::updateOrCreate(
+            ['email' => Str::lower($adminEmail)],
+            [
+                'name' => $adminName,
+                'password' => $adminPassword,
+            ],
+        );
+
+        $admin->syncRoles(['admin']);
     }
 }

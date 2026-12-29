@@ -1,0 +1,57 @@
+# Drivent: Car Rental Management System
+
+## Overview
+Single-company, **self-drive only** car rental system with a public booking site and an internal management dashboard. It should be reusable by other rental businesses through settings. No multi-tenancy and no payment gateway.
+
+## Stack (already installed)
+Laravel 13, PHP 8.6, React + TypeScript, Inertia, Tailwind CSS, shadcn/ui, Lucide, Recharts, Pest, Spatie Laravel Permission, MariaDB 10.4 (XAMPP).
+
+## Roles
+- **Customer:** books cars and tracks own reservations. Browsing needs no account; booking does.
+- **Staff:** verifies documents, approves bookings, records payments, handles pickup and return.
+- **Admin:** everything staff can do, plus vehicles, users, rates, settings and reports.
+
+## Reservation statuses
+Pending → Awaiting down payment → Confirmed → Active → Completed
+
+Other outcomes: Rejected, Cancelled, Expired, No-show.
+
+## Business rules (values marked * are admin settings)
+### Booking
+- Minimum age 21*. Requires a valid driver's license and a second ID.
+- Rental fee = daily rate × number of 24-hour periods (partial days round up, subject to the late rules below).
+- A Pending request does not hold the car. Approval does, after re-checking availability.
+- Awaiting down payment, Confirmed and Active reservations block the car's dates.
+- 3-hour* gap between rentals. No overlaps, including under concurrent approvals.
+
+### Payments
+- Down payment 30%* of the rental fee, due within 24 hours* of approval or before pickup, whichever is first. Otherwise Expired.
+- Balance and security deposit are paid at pickup.
+- Payments are recorded manually by staff (cash, bank transfer, e-wallet).
+- Deposit is tracked separately from rental fees.
+
+### Cancellation
+- 48 hours* or more before pickup: full down payment refund.
+- Less than 48 hours: down payment forfeited.
+- No-show, marked 3 hours* after pickup time: down payment forfeited.
+- Cancelled by the business: full refund, or a replacement car if the customer agrees.
+
+### Pickup and return
+- Staff record mileage, fuel level, existing damage and photos both times.
+- 1-hour* grace period, then an hourly* late fee. More than 4 hours* late counts as an extra day.
+- Fuel must match the pickup level.
+- Deposit is refunded after inspection, less itemized charges (late, fuel, damage, cleaning).
+
+## Security and privacy
+- IDs and licenses go on a private disk, viewable only by the owner and authorized staff.
+- Enforce permissions on the server.
+- Log who approved, rejected, cancelled or recorded a payment.
+
+## Modules (build order)
+1. Accounts and roles
+2. Vehicles and categories
+3. Public catalog and availability search
+4. Reservations and document verification
+5. Payments and deposits
+6. Pickup and return
+7. Dashboard, reports and settings
