@@ -1,5 +1,5 @@
 import { Link, usePage } from '@inertiajs/react';
-import { LayoutGrid, ShieldCheck, Users } from 'lucide-react';
+import { CarFront, LayoutGrid, ShieldCheck, Tags, Users } from 'lucide-react';
 import AppLogo from '@/components/app-logo';
 import { NavFooter } from '@/components/nav-footer';
 import { NavMain } from '@/components/nav-main';
@@ -16,6 +16,8 @@ import {
 import { dashboard } from '@/routes';
 import { index as staffAccounts } from '@/routes/admin/staff-accounts';
 import { dashboard as staffDashboard } from '@/routes/staff';
+import { index as vehiclesIndex } from '@/routes/vehicles';
+import { index as categoriesIndex } from '@/routes/admin/categories';
 import type { Auth } from '@/types';
 import type { NavItem } from '@/types';
 
@@ -40,9 +42,19 @@ export function AppSidebar() {
             href: staffDashboard(),
             icon: ShieldCheck,
         });
+        roleNavItems.push({
+            title: 'Vehicles',
+            href: vehiclesIndex(),
+            icon: CarFront,
+        });
     }
 
     if (roles.includes('admin')) {
+        roleNavItems.push({
+            title: 'Vehicle categories',
+            href: categoriesIndex(),
+            icon: Tags,
+        });
         roleNavItems.push({
             title: 'Staff accounts',
             href: staffAccounts(),

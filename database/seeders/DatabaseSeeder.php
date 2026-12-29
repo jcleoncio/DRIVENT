@@ -21,6 +21,10 @@ class DatabaseSeeder extends Seeder
             Role::findOrCreate($roleName, 'web');
         }
 
+        if (app()->isLocal()) {
+            $this->call(LocalVehicleSeeder::class);
+        }
+
         $adminName = env('ADMIN_NAME');
         $adminEmail = env('ADMIN_EMAIL');
         $adminPassword = env('ADMIN_PASSWORD');
