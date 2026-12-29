@@ -25,6 +25,12 @@ type Report = {
     reservation_statuses: { status: string; count: number }[];
     charges_by_type: { type: string; total: string }[];
     fleet_by_status: { status: string; count: number }[];
+    utilization: {
+        booked_hours: string;
+        fleet_capacity_hours: string;
+        percent: string | null;
+        fleet_vehicle_count: number;
+    };
     recent_reservations: {
         id: number;
         status: string;
@@ -141,6 +147,13 @@ export default function AdminReports({
                             />
                         </label>
                         <Button type="submit">Update report</Button>
+                        <Button variant="outline" asChild>
+                            <a href={reportIndex.url({
+                                query: { from, to, download: 'csv' },
+                            })}>
+                                Download CSV
+                            </a>
+                        </Button>
                         {rangeError && (
                             <p role="alert" className="w-full text-sm text-destructive">
                                 {rangeError}
@@ -232,6 +245,25 @@ export default function AdminReports({
                                     </li>
                                 ))}
                             </ul>
+                        </CardContent>
+                    </Card>
+
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>Vehicle utilization</CardTitle>
+                        </CardHeader>
+                        <CardContent className="grid gap-2">
+                            <p className="text-3xl font-semibold tabular-nums">
+                                {report.utilization.percent === null
+                                    ? '—'
+                                    : `${report.utilization.percent}%`}
+                            </p>
+                            <p className="text-sm text-muted-foreground">
+                                {report.utilization.booked_hours} of {report.utilization.fleet_capacity_hours} fleet hours scheduled.
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                                Capacity uses today’s available and maintenance vehicles ({report.utilization.fleet_vehicle_count}); historical fleet changes are not tracked.
+                            </p>
                         </CardContent>
                     </Card>
                 </section>

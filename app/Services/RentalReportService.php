@@ -18,6 +18,12 @@ class RentalReportService
      *     reservation_statuses: list<array{status: string, count: int}>,
      *     charges_by_type: list<array{type: string, total: string}>,
      *     fleet_by_status: list<array{status: string, count: int}>,
+     *     utilization: array{
+     *         booked_hours: string,
+     *         fleet_capacity_hours: string,
+     *         percent: string|null,
+     *         fleet_vehicle_count: int
+     *     },
      *     recent_reservations: list<array{
      *         id: int,
      *         status: string,
@@ -75,6 +81,28 @@ class RentalReportService
             ->groupBy('status')
             ->pluck('aggregate', 'status');
 
+        $bookedSeconds = 0;
+        Reservation::query()
+            ->whereIn('status', ['awaiting_down_payment', 'confirmed', 'active', 'completed'])
+            ->where('pickup_at', '<', $endExclusive)
+            ->where('expected_return_at', '>', $from)
+            ->select(['id', 'pickup_at', 'expected_return_at'])
+            ->lazy(500)
+            ->each(function (Reservation $reservation) use ($from, $endExclusive, &$bookedSeconds): void {
+                $pickupAt = CarbonImmutable::instance($reservation->pickup_at);
+                $returnAt = CarbonImmutable::instance($reservation->expected_return_at);
+                $clippedStart = $pickupAt->gt($from) ? $pickupAt : $from;
+                $clippedEnd = $returnAt->lt($endExclusive) ? $returnAt : $endExclusive;
+
+                if ($clippedStart->lt($clippedEnd)) {
+                    $bookedSeconds += (int) $clippedStart->diffInSeconds($clippedEnd);
+                }
+            });
+        $fleetVehicleCount = (int) Vehicle::query()
+            ->whereIn('status', ['available', 'maintenance'])
+            ->count();
+        $fleetCapacitySeconds = $fleetVehicleCount * (int) $from->diffInSeconds($endExclusive);
+
         $allChargesMinorUnits = $this->toMinorUnits(
             ReservationCharge::query()->sum('amount'),
         );
@@ -130,6 +158,14 @@ class RentalReportService
                     'count' => (int) $fleetCounts->get($status, 0),
                 ])
                 ->all(),
+            'utilization' => [
+                'booked_hours' => number_format($bookedSeconds / 3600, 2, '.', ''),
+                'fleet_capacity_hours' => number_format($fleetCapacitySeconds / 3600, 2, '.', ''),
+                'percent' => $fleetCapacitySeconds === 0
+                    ? null
+                    : number_format($bookedSeconds / $fleetCapacitySeconds * 100, 2, '.', ''),
+                'fleet_vehicle_count' => $fleetVehicleCount,
+            ],
             'recent_reservations' => $recentReservations,
         ];
     }

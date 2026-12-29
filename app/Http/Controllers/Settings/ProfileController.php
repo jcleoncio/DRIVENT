@@ -8,9 +8,11 @@ use App\Http\Requests\Settings\ProfileUpdateRequest;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Auth;
 use Inertia\Inertia;
 use Inertia\Response;
+use Illuminate\Validation\ValidationException;
 
 class ProfileController extends Controller
 {
@@ -50,10 +52,19 @@ class ProfileController extends Controller
     {
         $user = $request->user();
 
+        try {
+            $user->delete();
+        } catch (QueryException $exception) {
+            if ($exception->getCode() !== '23000') {
+                throw $exception;
+            }
+
+            throw ValidationException::withMessages([
+                'account' => 'This account has reservation or audit history and cannot be deleted. Contact an administrator for help.',
+            ]);
+        }
+
         Auth::logout();
-
-        $user->delete();
-
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 

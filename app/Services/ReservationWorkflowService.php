@@ -297,6 +297,96 @@ class ReservationWorkflowService
         });
     }
 
+    public function replaceVehicle(
+        Reservation $reservation,
+        User $staff,
+        int $replacementVehicleId,
+        string $reason,
+    ): void {
+        DB::transaction(function () use (
+            $reservation,
+            $staff,
+            $replacementVehicleId,
+            $reason,
+        ): void {
+            $previousVehicleId = (int) $reservation->vehicle_id;
+            $lockedVehicles = Vehicle::query()
+                ->whereKey(collect([$previousVehicleId, $replacementVehicleId])->unique())
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
+            $lockedReservation = Reservation::query()
+                ->whereKey($reservation->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ((int) $lockedReservation->vehicle_id !== $previousVehicleId) {
+                throw ValidationException::withMessages([
+                    'vehicle_id' => 'The reservation vehicle changed. Reload and try again.',
+                ]);
+            }
+
+            if ($replacementVehicleId === $previousVehicleId) {
+                throw ValidationException::withMessages([
+                    'vehicle_id' => 'Choose a different vehicle for the replacement.',
+                ]);
+            }
+
+            if (! in_array($lockedReservation->status, ['awaiting_down_payment', 'confirmed'], true)
+                || $lockedReservation->pickup_at->lte(now())) {
+                throw ValidationException::withMessages([
+                    'reservation' => 'Only upcoming approved reservations can be moved to a replacement vehicle.',
+                ]);
+            }
+
+            $replacementVehicle = $lockedVehicles->get($replacementVehicleId);
+            if ($replacementVehicle === null || $replacementVehicle->status !== 'available') {
+                throw ValidationException::withMessages([
+                    'vehicle_id' => 'The selected replacement vehicle is no longer available.',
+                ]);
+            }
+
+            $bookingBlock = $lockedReservation->bookingBlock()
+                ->lockForUpdate()
+                ->first();
+
+            if ($bookingBlock === null || (int) $bookingBlock->vehicle_id !== $previousVehicleId) {
+                throw ValidationException::withMessages([
+                    'reservation' => 'The reservation no longer has a vehicle availability hold.',
+                ]);
+            }
+
+            if ($this->availability->hasConflictForBlockedWindow(
+                $replacementVehicleId,
+                $bookingBlock->blocked_start_at,
+                $bookingBlock->blocked_end_at,
+                (int) $lockedReservation->getKey(),
+                true,
+            )) {
+                throw ValidationException::withMessages([
+                    'vehicle_id' => 'The selected replacement vehicle overlaps another booking.',
+                ]);
+            }
+
+            $lockedReservation->update(['vehicle_id' => $replacementVehicleId]);
+            $bookingBlock->update(['vehicle_id' => $replacementVehicleId]);
+
+            $this->recordAudit(
+                $staff,
+                'reservation.vehicle_replaced',
+                $lockedReservation,
+                ['vehicle_id' => $previousVehicleId],
+                [
+                    'vehicle_id' => $replacementVehicleId,
+                    'reason' => $reason,
+                    'customer_agreed' => true,
+                    'price_snapshots_preserved' => true,
+                ],
+            );
+        });
+    }
+
     /**
      * @param  array<string, mixed>  $data
      */

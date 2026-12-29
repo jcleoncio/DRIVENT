@@ -1,6 +1,11 @@
 <?php
 
 return [
+    'admin' => [
+        'name' => env('ADMIN_NAME'),
+        'email' => env('ADMIN_EMAIL'),
+        'password' => env('ADMIN_PASSWORD'),
+    ],
     'minimum_age' => 21,
     'down_payment_percent' => '30.00',
     'down_payment_due_hours' => 24,

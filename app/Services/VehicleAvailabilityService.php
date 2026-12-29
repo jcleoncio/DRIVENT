@@ -44,6 +44,38 @@ class VehicleAvailabilityService
         ?int $exceptReservationId = null,
         bool $lockForUpdate = false,
     ): bool {
+        return $this->hasConflictForWindow(
+            $vehicleId,
+            $pickupAt,
+            $this->blockedEndAt($returnAt),
+            $exceptReservationId,
+            $lockForUpdate,
+        );
+    }
+
+    public function hasConflictForBlockedWindow(
+        int $vehicleId,
+        CarbonInterface $blockedStartAt,
+        CarbonInterface $blockedEndAt,
+        int $exceptReservationId,
+        bool $lockForUpdate = false,
+    ): bool {
+        return $this->hasConflictForWindow(
+            $vehicleId,
+            $blockedStartAt,
+            $blockedEndAt,
+            $exceptReservationId,
+            $lockForUpdate,
+        );
+    }
+
+    private function hasConflictForWindow(
+        int $vehicleId,
+        CarbonInterface $blockedStartAt,
+        CarbonInterface $blockedEndAt,
+        ?int $exceptReservationId,
+        bool $lockForUpdate,
+    ): bool {
         $query = DB::table('vehicle_booking_blocks as booking_blocks')
             ->join('reservations', 'reservations.id', '=', 'booking_blocks.reservation_id')
             ->where('booking_blocks.vehicle_id', $vehicleId)
@@ -52,7 +84,7 @@ class VehicleAvailabilityService
                 fn (QueryBuilder $query) => $query->where('booking_blocks.reservation_id', '<>', $exceptReservationId),
             );
 
-        $this->applyOverlapRules($query, $pickupAt, $this->blockedEndAt($returnAt), now());
+        $this->applyOverlapRules($query, $blockedStartAt, $blockedEndAt, now());
 
         if ($lockForUpdate) {
             return $query->lockForUpdate()->first(['booking_blocks.reservation_id']) !== null;

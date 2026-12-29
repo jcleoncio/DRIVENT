@@ -9,6 +9,7 @@ import {
     recordReturn,
     rejectPaymentSubmission,
     reject as rejectReservation,
+    replaceVehicle as replaceReservationVehicle,
     storeChargePayment,
     storePayment as storeReservationPayment,
     updateDocument as updateReservationDocument,
@@ -118,6 +119,14 @@ type ReservationDetail = {
     }[];
 };
 
+type ReplacementVehicle = {
+    id: number;
+    name: string;
+    make: string;
+    model: string;
+    year: number;
+};
+
 export default function StaffReservationShow({
     reservation,
     canApprove,
@@ -125,6 +134,8 @@ export default function StaffReservationShow({
     downPaymentPaidAmount,
     refundableDownPaymentAmount,
     canCancelByBusiness,
+    canReplaceVehicle,
+    replacementVehicles,
     canRecordPickup,
     canRecordReturn,
     canRecordChargePayment,
@@ -139,6 +150,8 @@ export default function StaffReservationShow({
     downPaymentPaidAmount: string;
     refundableDownPaymentAmount: string;
     canCancelByBusiness: boolean;
+    canReplaceVehicle: boolean;
+    replacementVehicles: ReplacementVehicle[];
     canRecordPickup: boolean;
     canRecordReturn: boolean;
     canRecordChargePayment: boolean;
@@ -176,6 +189,78 @@ export default function StaffReservationShow({
                         {reservation.status.replaceAll('_', ' ')}
                     </span>
                 </header>
+
+                {canReplaceVehicle && (
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>Offer a replacement vehicle</CardTitle>
+                            <p className="text-sm text-muted-foreground">
+                                Use this only after the customer agrees. The original rate and fee snapshots will remain unchanged.
+                                Availability is rechecked when you submit.
+                            </p>
+                        </CardHeader>
+                        <CardContent>
+                            {replacementVehicles.length === 0 ? (
+                                <p className="text-sm text-muted-foreground">
+                                    No other available vehicles are configured.
+                                </p>
+                            ) : (
+                                <Form
+                                    {...replaceReservationVehicle.form({ reservation: reservation.id })}
+                                    className="grid gap-4"
+                                >
+                                    {({ errors, processing }) => (
+                                        <>
+                                            <div className="grid gap-2">
+                                                <Label htmlFor="replacement-vehicle">Replacement vehicle</Label>
+                                                <select
+                                                    id="replacement-vehicle"
+                                                    name="vehicle_id"
+                                                    required
+                                                    defaultValue=""
+                                                    className="h-10 rounded-md border border-input bg-background px-3 text-sm"
+                                                >
+                                                    <option value="" disabled>Select a vehicle</option>
+                                                    {replacementVehicles.map((vehicle) => (
+                                                        <option key={vehicle.id} value={vehicle.id}>
+                                                            {vehicle.year} {vehicle.name} · {vehicle.make} {vehicle.model}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                                <InputError message={errors.vehicle_id} />
+                                            </div>
+                                            <div className="grid gap-2">
+                                                <Label htmlFor="replacement-reason">Reason for replacement</Label>
+                                                <Textarea
+                                                    id="replacement-reason"
+                                                    name="reason"
+                                                    required
+                                                    maxLength={500}
+                                                />
+                                                <InputError message={errors.reason} />
+                                            </div>
+                                            <label className="flex items-start gap-2 text-sm">
+                                                <input
+                                                    type="checkbox"
+                                                    name="customer_agreed"
+                                                    value="1"
+                                                    required
+                                                    className="mt-1"
+                                                />
+                                                <span>I confirm the customer agreed to this replacement.</span>
+                                            </label>
+                                            <InputError message={errors.customer_agreed} />
+                                            <InputError message={errors.reservation} />
+                                            <Button type="submit" disabled={processing}>
+                                                Save replacement vehicle
+                                            </Button>
+                                        </>
+                                    )}
+                                </Form>
+                            )}
+                        </CardContent>
+                    </Card>
+                )}
 
                 <div className="grid gap-5 lg:grid-cols-2">
                     <Card>

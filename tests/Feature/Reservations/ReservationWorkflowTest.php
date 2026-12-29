@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\AuditLog;
 use App\Models\Payment;
 use App\Models\PaymentSubmission;
 use App\Models\Reservation;
@@ -1226,6 +1227,95 @@ test('excess return charges remain collectible after the deposit is exhausted', 
         'amount' => '1000.00',
     ]);
     $this->assertDatabaseCount('payments', 4);
+});
+
+test('staff can replace an upcoming vehicle after customer agreement while preserving snapshots', function () {
+    $this->travelTo('2030-04-10 08:00:00');
+    $customer = createReservationUser('customer');
+    $staff = createReservationUser('staff');
+    $originalVehicle = createReservationVehicle();
+    $replacementVehicle = createReservationVehicle();
+    $reservation = createReservationBlock(
+        $originalVehicle,
+        $customer,
+        '2030-04-20 09:00:00',
+        '2030-04-21 09:00:00',
+    );
+
+    $this->actingAs($staff)
+        ->patch(route('staff.reservations.vehicle.update', $reservation), [
+            'vehicle_id' => $replacementVehicle->id,
+            'reason' => 'The original vehicle needs unplanned maintenance.',
+        ])
+        ->assertSessionHasErrors('customer_agreed');
+
+    $this->actingAs($staff)
+        ->patch(route('staff.reservations.vehicle.update', $reservation), [
+            'vehicle_id' => $replacementVehicle->id,
+            'reason' => 'The original vehicle needs unplanned maintenance.',
+            'customer_agreed' => '1',
+        ])
+        ->assertRedirect(route('staff.reservations.show', $reservation));
+
+    expect($reservation->fresh()->vehicle_id)->toBe($replacementVehicle->id)
+        ->and($reservation->fresh()->rental_fee)->toBe('1500.00')
+        ->and($reservation->fresh()->daily_rate_snapshot)->toBe('1500.00')
+        ->and($reservation->fresh()->security_deposit_snapshot)->toBe('5000.00');
+
+    $this->assertDatabaseHas('vehicle_booking_blocks', [
+        'reservation_id' => $reservation->id,
+        'vehicle_id' => $replacementVehicle->id,
+        'blocked_start_at' => '2030-04-20 09:00:00',
+        'blocked_end_at' => '2030-04-21 12:00:00',
+    ]);
+
+    $auditLog = AuditLog::query()
+        ->where('action', 'reservation.vehicle_replaced')
+        ->firstOrFail();
+
+    expect($auditLog->old_values)->toBe(['vehicle_id' => $originalVehicle->id])
+        ->and($auditLog->new_values)->toBe([
+            'vehicle_id' => $replacementVehicle->id,
+            'reason' => 'The original vehicle needs unplanned maintenance.',
+            'customer_agreed' => true,
+            'price_snapshots_preserved' => true,
+        ]);
+});
+
+test('staff cannot replace a vehicle with an overlapping reservation', function () {
+    $this->travelTo('2030-04-10 08:00:00');
+    $customer = createReservationUser('customer');
+    $otherCustomer = createReservationUser('customer');
+    $staff = createReservationUser('staff');
+    $originalVehicle = createReservationVehicle();
+    $replacementVehicle = createReservationVehicle();
+    $reservation = createReservationBlock(
+        $originalVehicle,
+        $customer,
+        '2030-04-20 09:00:00',
+        '2030-04-21 09:00:00',
+    );
+    createReservationBlock(
+        $replacementVehicle,
+        $otherCustomer,
+        '2030-04-20 12:00:00',
+        '2030-04-21 12:00:00',
+    );
+
+    $this->actingAs($staff)
+        ->patch(route('staff.reservations.vehicle.update', $reservation), [
+            'vehicle_id' => $replacementVehicle->id,
+            'reason' => 'The original vehicle needs unplanned maintenance.',
+            'customer_agreed' => '1',
+        ])
+        ->assertSessionHasErrors('vehicle_id');
+
+    expect($reservation->fresh()->vehicle_id)->toBe($originalVehicle->id);
+
+    $this->assertDatabaseHas('vehicle_booking_blocks', [
+        'reservation_id' => $reservation->id,
+        'vehicle_id' => $originalVehicle->id,
+    ]);
 });
 
 test('return remains active and retains its booking block until the deposit refund method is provided', function () {

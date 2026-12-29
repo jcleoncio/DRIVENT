@@ -140,6 +140,60 @@ test('admin reports reject a date range whose end precedes its start', function 
         ->assertSessionHasErrors('to');
 });
 
+test('admin reports calculate scheduled utilization and export the selected period as CSV', function () {
+    $this->travelTo('2030-04-15 12:00:00');
+    $admin = User::factory()->create();
+    $admin->assignRole('admin');
+    $customer = User::factory()->create();
+    $category = VehicleCategory::create([
+        'name' => 'Utilization category',
+        'slug' => 'utilization-category',
+        'default_daily_rate' => '1000.00',
+        'default_security_deposit' => '3000.00',
+    ]);
+    $vehicle = Vehicle::create([
+        'category_id' => $category->id,
+        'name' => 'Utilization sedan',
+        'plate_number' => 'UT-1000',
+        'vin' => null,
+        'make' => 'Toyota',
+        'model' => 'Corolla',
+        'year' => 2025,
+        'color' => 'White',
+        'seats' => 5,
+        'transmission' => 'automatic',
+        'current_mileage' => 1000,
+        'status' => 'available',
+        'daily_rate' => '1000.00',
+        'security_deposit' => '3000.00',
+    ]);
+    createReportReservation($vehicle, $customer, 'confirmed');
+
+    $this->actingAs($admin)
+        ->get(route('admin.reports.index', [
+            'from' => '2030-04-20',
+            'to' => '2030-04-20',
+        ]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('report.utilization.booked_hours', '15.00')
+            ->where('report.utilization.fleet_capacity_hours', '24.00')
+            ->where('report.utilization.percent', '62.50')
+            ->where('report.utilization.fleet_vehicle_count', 1));
+
+    $download = $this->actingAs($admin)
+        ->get(route('admin.reports.index', [
+            'from' => '2030-04-20',
+            'to' => '2030-04-20',
+            'download' => 'csv',
+        ]))
+        ->assertDownload('drivent-report-2030-04-20-to-2030-04-20.csv');
+
+    expect($download->streamedContent())
+        ->toContain('Fleet utilization percent,62.50')
+        ->toContain('Fleet capacity hours,24.00');
+});
+
 function createReportReservation(Vehicle $vehicle, User $customer, string $status): Reservation
 {
     return Reservation::create([

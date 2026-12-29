@@ -5,6 +5,7 @@ use Illuminate\Auth\Events\Verified;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\URL;
 use Laravel\Fortify\Features;
+use Spatie\Permission\Models\Role;
 
 beforeEach(function () {
     $this->skipUnlessFortifyHas(Features::emailVerification());
@@ -24,6 +25,25 @@ test('unverified users are redirected to the email verification prompt', functio
     $response = $this->actingAs($user)->get(route('appearance.edit'));
 
     $response->assertRedirect(route('verification.notice'));
+});
+
+test('unverified staff and administrators cannot enter protected operations', function () {
+    Role::findOrCreate('staff', 'web');
+    Role::findOrCreate('admin', 'web');
+
+    $staff = User::factory()->unverified()->create();
+    $staff->assignRole('staff');
+
+    $this->actingAs($staff)
+        ->get(route('staff.dashboard'))
+        ->assertRedirect(route('verification.notice'));
+
+    $admin = User::factory()->unverified()->create();
+    $admin->assignRole('admin');
+
+    $this->actingAs($admin)
+        ->get(route('admin.staff-accounts.index'))
+        ->assertRedirect(route('verification.notice'));
 });
 
 test('email can be verified', function () {

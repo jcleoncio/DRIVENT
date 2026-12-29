@@ -19,6 +19,7 @@ use App\Models\RentalEventPhoto;
 use App\Models\Reservation;
 use App\Models\ReservationCharge;
 use App\Models\ReservationDocument;
+use App\Models\Vehicle;
 use App\Services\ReservationWorkflowService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -69,6 +70,13 @@ class ReservationController extends Controller
             'charges.createdBy:id,name',
             'charges.depositDeductions.recordedBy:id,name',
         ]);
+
+        $canReplaceVehicle = in_array(
+            $reservation->status,
+            ['awaiting_down_payment', 'confirmed'],
+            true,
+        ) && $reservation->pickup_at->isFuture()
+            && $reservation->bookingBlock()->exists();
 
         return Inertia::render('staff/reservations/show', [
             'reservation' => [
@@ -186,6 +194,20 @@ class ReservationController extends Controller
                 ['awaiting_down_payment', 'confirmed'],
                 true,
             ) && $reservation->pickup_at->isFuture(),
+            'canReplaceVehicle' => $canReplaceVehicle,
+            'replacementVehicles' => $canReplaceVehicle ? Vehicle::query()
+                ->where('status', 'available')
+                ->where('id', '<>', $reservation->vehicle_id)
+                ->orderBy('name')
+                ->get(['id', 'name', 'make', 'model', 'year'])
+                ->map(fn (Vehicle $vehicle): array => [
+                    'id' => $vehicle->id,
+                    'name' => $vehicle->name,
+                    'make' => $vehicle->make,
+                    'model' => $vehicle->model,
+                    'year' => $vehicle->year,
+                ])
+                ->all() : [],
             'canRecordPickup' => $reservation->status === 'confirmed'
                 && $reservation->rentalEvents->isEmpty(),
             'canRecordReturn' => $reservation->status === 'active'
@@ -313,6 +335,28 @@ class ReservationController extends Controller
 
         return to_route('staff.reservations.show', $reservation)
             ->with('success', 'Reservation cancelled by the business.');
+    }
+
+    public function replaceVehicle(
+        Request $request,
+        Reservation $reservation,
+        ReservationWorkflowService $workflow,
+    ): RedirectResponse {
+        $validated = $request->validate([
+            'vehicle_id' => ['required', 'integer', Rule::exists('vehicles', 'id')],
+            'reason' => ['required', 'string', 'max:500'],
+            'customer_agreed' => ['accepted'],
+        ]);
+
+        $workflow->replaceVehicle(
+            $reservation,
+            $request->user(),
+            (int) $validated['vehicle_id'],
+            $validated['reason'],
+        );
+
+        return to_route('staff.reservations.show', $reservation)
+            ->with('success', 'Replacement vehicle saved. The original reservation price snapshots were kept.');
     }
 
     public function updateDocument(

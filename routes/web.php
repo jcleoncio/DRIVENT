@@ -25,11 +25,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('reservation-documents.show');
 });
 
-Route::middleware('auth')->get(
+Route::middleware(['auth', 'verified'])->get(
     'payment-submission-proofs/{paymentSubmission}',
     [PaymentSubmissionProofController::class, 'show'],
 )->name('payment-submission-proofs.show');
-Route::middleware('auth')->get(
+Route::middleware(['auth', 'verified'])->get(
     'rental-event-photos/{rentalEventPhoto}',
     [RentalEventPhotoController::class, 'show'],
 )->name('rental-event-photos.show');
@@ -49,7 +49,7 @@ Route::middleware(['auth', 'verified', 'role:customer'])->group(function () {
     ])->name('customer.reservations.payment-submissions.store');
 });
 
-Route::middleware(['auth', 'role:staff|admin'])->group(function () {
+Route::middleware(['auth', 'verified', 'role:staff|admin'])->group(function () {
     Route::get('staff/dashboard', StaffDashboardController::class)->name('staff.dashboard');
 
     Route::prefix('staff/reservations')->name('staff.reservations.')->group(function () {
@@ -77,13 +77,15 @@ Route::middleware(['auth', 'role:staff|admin'])->group(function () {
         ])->scopeBindings()->name('payment-submissions.reject');
         Route::post('{reservation}/cancel', [StaffReservationController::class, 'cancelByBusiness'])
             ->name('cancel');
+        Route::patch('{reservation}/vehicle', [StaffReservationController::class, 'replaceVehicle'])
+            ->name('vehicle.update');
         Route::patch('{reservation}/documents/{document}', [StaffReservationController::class, 'updateDocument'])
             ->scopeBindings()
             ->name('documents.update');
     });
 });
 
-Route::middleware(['auth', 'role:admin'])->group(function () {
+Route::middleware(['auth', 'verified', 'role:admin'])->group(function () {
     Route::get('admin/staff-accounts', [StaffAccountController::class, 'index'])
         ->name('admin.staff-accounts.index');
     Route::post('admin/staff-accounts', [StaffAccountController::class, 'store'])

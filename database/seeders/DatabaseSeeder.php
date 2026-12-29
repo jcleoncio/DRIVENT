@@ -7,6 +7,7 @@ use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Role;
+use InvalidArgumentException;
 
 class DatabaseSeeder extends Seeder
 {
@@ -25,14 +26,16 @@ class DatabaseSeeder extends Seeder
             $this->call(LocalVehicleSeeder::class);
         }
 
-        $adminName = env('ADMIN_NAME');
-        $adminEmail = env('ADMIN_EMAIL');
-        $adminPassword = env('ADMIN_PASSWORD');
+        $adminName = config('rental.admin.name');
+        $adminEmail = config('rental.admin.email');
+        $adminPassword = config('rental.admin.password');
 
         if (! is_string($adminName) || $adminName === ''
             || ! is_string($adminEmail) || $adminEmail === ''
             || ! is_string($adminPassword) || $adminPassword === '') {
-            return;
+            throw new InvalidArgumentException(
+                'Set ADMIN_NAME, ADMIN_EMAIL, and ADMIN_PASSWORD before seeding the administrator account.',
+            );
         }
 
         $admin = User::updateOrCreate(
@@ -43,6 +46,7 @@ class DatabaseSeeder extends Seeder
             ],
         );
 
+        $admin->forceFill(['email_verified_at' => now()])->save();
         $admin->syncRoles(['admin']);
     }
 }

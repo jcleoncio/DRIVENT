@@ -10,4 +10,5 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::call(fn () => app(ReservationWorkflowService::class)->processScheduledTransitions())
-    ->everyMinute();
+    ->everyMinute()
+    ->withoutOverlapping(5);

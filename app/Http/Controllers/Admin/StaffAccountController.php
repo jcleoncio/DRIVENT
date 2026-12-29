@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use Illuminate\Auth\Events\Registered;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -15,14 +16,17 @@ class StaffAccountController extends Controller
     public function index(): Response
     {
         $users = User::query()
+            ->whereHas('roles', fn ($query) => $query->whereIn('name', ['staff', 'admin']))
             ->with('roles:id,name')
             ->orderBy('name')
-            ->get(['id', 'name', 'email'])
-            ->map(fn (User $user): array => [
+            ->paginate(15)
+            ->withQueryString()
+            ->through(fn (User $user): array => [
                 'id' => $user->id,
                 'name' => $user->name,
                 'email' => $user->email,
                 'roles' => $user->roles->pluck('name')->values(),
+                'email_verified' => $user->hasVerifiedEmail(),
             ]);
 
         return Inertia::render('admin/staff-accounts', [
@@ -45,8 +49,9 @@ class StaffAccountController extends Controller
             'password' => $validated['password'],
         ]);
         $user->assignRole($validated['role']);
+        event(new Registered($user));
 
         return to_route('admin.staff-accounts.index')
-            ->with('success', 'Staff account created.');
+            ->with('success', 'Staff account created. A verification email was sent.');
     }
 }

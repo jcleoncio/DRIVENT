@@ -397,6 +397,8 @@ No separate report tables are required initially. Dashboards can aggregate `rese
 
 The admin report filters payment income by `payments.paid_at` and deductions by `deposit_deductions.deducted_at`. Net revenue includes down payments, balances, charge payments, and deposit deductions, then subtracts recorded down-payment refunds; security-deposit collections and security-deposit refunds are excluded. The staff dashboard summarizes current operations and upcoming pickups/returns without changing reservation history.
 
+Scheduled utilization counts overlapping rental hours for `awaiting_down_payment`, `confirmed`, `active`, and `completed` reservations, clipped to the selected date range. Its capacity denominator uses the current count of available and maintenance vehicles; historical fleet changes are not tracked. Admins can download the report aggregates as CSV.
+
 ## MariaDB 10.4 notes
 
 - Use `DATETIME(0)` and `ENUM`; avoid modern generated columns and exclusion constraints.
@@ -414,4 +416,4 @@ The admin report filters payment income by `payments.paid_at` and deductions by 
 - Rental periods round up per 24 hours. Late rules begin after the agreed `expected_return_at`, after the configured pickup grace period.
 - Cancellation 48 hours or more before pickup receives a full down-payment refund. Less than 48 hours forfeits the down payment.
 - An unpaid approved reservation expires at the earlier of 24 hours after approval and pickup time.
-- For a replacement, staff change `reservations.vehicle_id` only after a vehicle-row lock and availability overlap check, and log the old and new vehicle in `audit_logs`.
+- For a replacement, staff must confirm customer agreement, then change `reservations.vehicle_id` only after ordered vehicle-row locks and an availability overlap check. Move the reservation's existing booking block without changing its dates, preserve the submitted price and fee snapshots, and log old/new vehicle IDs and the reason in `audit_logs`.

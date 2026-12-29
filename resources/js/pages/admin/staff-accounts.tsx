@@ -1,4 +1,4 @@
-import { Form, Head } from '@inertiajs/react';
+import { Form, Head, Link } from '@inertiajs/react';
 import { store } from '@/actions/App/Http/Controllers/Admin/StaffAccountController';
 import InputError from '@/components/input-error';
 import PasswordInput from '@/components/password-input';
@@ -26,9 +26,19 @@ type Account = {
     name: string;
     email: string;
     roles: string[];
+    email_verified: boolean;
 };
 
-export default function StaffAccounts({ users }: { users: Account[] }) {
+type LinkItem = { url: string | null; label: string; active: boolean };
+type Paginator<T> = {
+    data: T[];
+    links: LinkItem[];
+    from: number | null;
+    to: number | null;
+    total: number;
+};
+
+export default function StaffAccounts({ users }: { users: Paginator<Account> }) {
     return (
         <>
             <Head title="Staff accounts" />
@@ -38,7 +48,7 @@ export default function StaffAccounts({ users }: { users: Account[] }) {
                     <CardHeader>
                         <CardTitle>Create staff account</CardTitle>
                         <CardDescription>
-                            Create an account and assign its application role.
+                            Create an account, assign its role, and send an email verification link.
                         </CardDescription>
                     </CardHeader>
                     <CardContent>
@@ -135,7 +145,7 @@ export default function StaffAccounts({ users }: { users: Account[] }) {
 
                 <Card>
                     <CardHeader>
-                        <CardTitle>Accounts</CardTitle>
+                        <CardTitle>Staff and admin accounts</CardTitle>
                     </CardHeader>
                     <CardContent>
                         <div className="overflow-x-auto">
@@ -145,10 +155,11 @@ export default function StaffAccounts({ users }: { users: Account[] }) {
                                         <th className="py-3 pr-4">Name</th>
                                         <th className="py-3 pr-4">Email</th>
                                         <th className="py-3">Roles</th>
+                                        <th className="py-3">Verification</th>
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    {users.map((user) => (
+                                    {users.data.map((user) => (
                                         <tr
                                             key={user.id}
                                             className="border-b last:border-0"
@@ -162,11 +173,35 @@ export default function StaffAccounts({ users }: { users: Account[] }) {
                                             <td className="py-3">
                                                 {user.roles.join(', ') || 'None'}
                                             </td>
+                                            <td className="py-3">
+                                                {user.email_verified ? 'Verified' : 'Pending'}
+                                            </td>
                                         </tr>
                                     ))}
                                 </tbody>
                             </table>
                         </div>
+                        <nav
+                            className="mt-4 flex flex-wrap items-center justify-between gap-3"
+                            aria-label="Staff account pages"
+                        >
+                            <p className="text-sm text-muted-foreground">
+                                Showing {users.from ?? 0}–{users.to ?? 0} of {users.total}
+                            </p>
+                            <div className="flex flex-wrap gap-2">
+                                {users.links.map((link, index) =>
+                                    link.url ? (
+                                        <Link
+                                            key={`${link.label}-${index}`}
+                                            href={link.url}
+                                            className={`rounded-md border px-3 py-1.5 text-sm ${link.active ? 'bg-primary text-primary-foreground' : 'bg-background'}`}
+                                        >
+                                            {link.label.replace(/&laquo;|&raquo;/g, '')}
+                                        </Link>
+                                    ) : null,
+                                )}
+                            </div>
+                        </nav>
                     </CardContent>
                 </Card>
             </div>

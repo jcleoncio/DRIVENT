@@ -48,10 +48,9 @@ export default function DeleteUser() {
                             Are you sure you want to delete your account?
                         </DialogTitle>
                         <DialogDescription>
-                            Once your account is deleted, all of its resources
-                            and data will also be permanently deleted. Please
-                            enter your password to confirm you would like to
-                            permanently delete your account.
+                            Accounts with rental or audit history are retained
+                            and cannot be deleted. Otherwise, enter your
+                            password to permanently delete your account.
                         </DialogDescription>
 
                         <Form
@@ -82,6 +81,7 @@ export default function DeleteUser() {
                                         />
 
                                         <InputError message={errors.password} />
+                                        <InputError message={errors.account} />
                                     </div>
 
                                     <DialogFooter className="gap-2">

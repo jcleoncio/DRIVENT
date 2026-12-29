@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\AuditLog;
 use App\Models\User;
 
 test('profile page is displayed', function () {
@@ -106,6 +107,28 @@ test('user can delete their account', function () {
 
     $this->assertGuest();
     expect($user->fresh())->toBeNull();
+});
+
+test('account with retained audit history cannot be deleted and remains signed in', function () {
+    $user = User::factory()->create();
+    AuditLog::create([
+        'actor_id' => $user->id,
+        'action' => 'test.history',
+        'entity_type' => 'Reservation',
+        'entity_id' => 1,
+        'created_at' => now(),
+    ]);
+
+    $this->actingAs($user)
+        ->from(route('profile.edit'))
+        ->delete(route('profile.destroy'), [
+            'password' => 'password',
+        ])
+        ->assertRedirect(route('profile.edit'))
+        ->assertSessionHasErrors('account');
+
+    $this->assertAuthenticatedAs($user);
+    expect($user->fresh())->not->toBeNull();
 });
 
 test('correct password must be provided to delete account', function () {

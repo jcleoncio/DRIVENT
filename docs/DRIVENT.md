@@ -48,6 +48,7 @@ Other outcomes: Rejected, Cancelled, Expired, No-show.
 ## Security and privacy
 - IDs and licenses go on a private disk, viewable only by the owner and authorized staff.
 - Pickup and return inspection photos stay on a private disk and require reservation-owner or staff authorization to download.
+- Require verified email addresses for customer booking and all staff/admin operations; send verification mail when an administrator provisions a staff account.
 - Enforce permissions on the server.
 - Log who approved, rejected, cancelled or recorded a payment.
 
