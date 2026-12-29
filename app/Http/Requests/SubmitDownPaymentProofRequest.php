@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Models\Reservation;
+use App\Services\RentalSettings;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -19,15 +20,9 @@ class SubmitDownPaymentProofRequest extends FormRequest
 
     public function rules(): array
     {
-        $channels = config('payment.channels', []);
-        $enabledMethods = collect($channels)
-            ->filter(fn (array $channel): bool => (bool) ($channel['enabled'] ?? false))
-            ->filter(fn (array $channel): bool => filled($channel['account_name'] ?? null))
-            ->filter(fn (array $channel): bool => filled($channel['account_number'] ?? null))
-            ->filter(fn (array $channel): bool => ($channel['method'] ?? null) !== 'bank_transfer'
-                || filled($channel['bank_name'] ?? null))
-            ->pluck('method')
-            ->all();
+        $enabledMethods = app(RentalSettings::class)
+            ->availablePaymentChannels();
+        $enabledMethods = array_column($enabledMethods, 'method');
 
         return [
             'method' => ['required', Rule::in($enabledMethods)],

@@ -849,6 +849,463 @@ test('reservation documents reject files larger than five megabytes', function (
     Storage::disk('local')->assertDirectoryEmpty('reservation-documents');
 });
 
+test('staff records pickup payments and a private inspection before activating the rental', function () {
+    $this->travelTo('2030-04-11 09:00:00');
+    Storage::fake('local');
+    $customer = createReservationUser('customer');
+    $otherCustomer = createReservationUser('customer');
+    $staff = createReservationUser('staff');
+    $vehicle = createReservationVehicle();
+    $reservation = createPaidConfirmedReservation(
+        $vehicle,
+        $customer,
+        $staff,
+        '2030-04-11 09:00:00',
+        '2030-04-12 09:00:00',
+    );
+
+    $this->actingAs($staff)
+        ->post(
+            route('staff.reservations.pickup', $reservation),
+            moduleSixPickupPayload(),
+        )
+        ->assertRedirect(route('staff.reservations.show', $reservation));
+
+    $pickup = $reservation->rentalEvents()->where('event_type', 'pickup')->firstOrFail();
+    $photo = $pickup->photos()->firstOrFail();
+
+    expect($reservation->fresh()->status)->toBe('active')
+        ->and($pickup->odometer)->toBe(1000)
+        ->and($pickup->fuel_level)->toBe(7)
+        ->and($photo->disk)->toBe('local');
+
+    $this->assertDatabaseHas('payments', [
+        'reservation_id' => $reservation->id,
+        'kind' => 'balance',
+        'amount' => '1050.00',
+    ]);
+    $this->assertDatabaseHas('payments', [
+        'reservation_id' => $reservation->id,
+        'kind' => 'security_deposit',
+        'amount' => '5000.00',
+    ]);
+    $this->assertDatabaseHas('reservation_status_history', [
+        'reservation_id' => $reservation->id,
+        'from_status' => 'confirmed',
+        'to_status' => 'active',
+    ]);
+    $this->assertDatabaseHas('audit_logs', [
+        'action' => 'reservation.pickup_recorded',
+        'entity_type' => 'RentalEvent',
+        'entity_id' => $pickup->id,
+    ]);
+    $this->assertDatabaseHas('vehicle_booking_blocks', ['reservation_id' => $reservation->id]);
+    Storage::disk('local')->assertExists($photo->path);
+
+    $this->actingAs($otherCustomer)
+        ->get(route('rental-event-photos.show', $photo))
+        ->assertForbidden();
+
+    $this->actingAs($customer)
+        ->get(route('rental-event-photos.show', $photo))
+        ->assertOk();
+});
+
+test('customers cannot record a vehicle pickup', function () {
+    $this->travelTo('2030-04-11 09:00:00');
+    Storage::fake('local');
+    $customer = createReservationUser('customer');
+    $staff = createReservationUser('staff');
+    $reservation = createPaidConfirmedReservation(
+        createReservationVehicle(),
+        $customer,
+        $staff,
+        '2030-04-11 09:00:00',
+        '2030-04-12 09:00:00',
+    );
+
+    $this->actingAs($customer)
+        ->post(
+            route('staff.reservations.pickup', $reservation),
+            moduleSixPickupPayload(),
+        )
+        ->assertForbidden();
+
+    expect($reservation->fresh()->status)->toBe('confirmed');
+    $this->assertDatabaseCount('rental_events', 0);
+    $this->assertDatabaseCount('payments', 1);
+});
+
+test('pickup rejects invalid odometer readings without recording payments or inspection data', function () {
+    $this->travelTo('2030-04-11 09:00:00');
+    Storage::fake('local');
+    $customer = createReservationUser('customer');
+    $staff = createReservationUser('staff');
+    $reservation = createPaidConfirmedReservation(
+        createReservationVehicle(),
+        $customer,
+        $staff,
+        '2030-04-11 09:00:00',
+        '2030-04-12 09:00:00',
+    );
+
+    $this->actingAs($staff)
+        ->from(route('staff.reservations.show', $reservation))
+        ->post(
+            route('staff.reservations.pickup', $reservation),
+            moduleSixPickupPayload(['odometer' => 999]),
+        )
+        ->assertRedirect(route('staff.reservations.show', $reservation))
+        ->assertSessionHasErrors('odometer');
+
+    expect($reservation->fresh()->status)->toBe('confirmed');
+    $this->assertDatabaseCount('rental_events', 0);
+    $this->assertDatabaseCount('payments', 1);
+    Storage::disk('local')->assertDirectoryEmpty('rental-event-photos');
+});
+
+test('pickup requires collection methods for the exact remaining balance and security deposit', function () {
+    $this->travelTo('2030-04-11 09:00:00');
+    Storage::fake('local');
+    $customer = createReservationUser('customer');
+    $staff = createReservationUser('staff');
+    $reservation = createPaidConfirmedReservation(
+        createReservationVehicle(),
+        $customer,
+        $staff,
+        '2030-04-11 09:00:00',
+        '2030-04-12 09:00:00',
+    );
+
+    $this->actingAs($staff)
+        ->from(route('staff.reservations.show', $reservation))
+        ->post(
+            route('staff.reservations.pickup', $reservation),
+            moduleSixPickupPayload(['balance_method' => null]),
+        )
+        ->assertRedirect(route('staff.reservations.show', $reservation))
+        ->assertSessionHasErrors('balance_method');
+
+    expect($reservation->fresh()->status)->toBe('confirmed');
+    $this->assertDatabaseCount('payments', 1);
+    $this->assertDatabaseCount('rental_events', 0);
+    Storage::disk('local')->assertDirectoryEmpty('rental-event-photos');
+});
+
+test('return records late and fuel charges, deposit deductions, refunds, and releases the vehicle', function () {
+    $this->travelTo('2030-04-11 09:00:00');
+    Storage::fake('local');
+    $customer = createReservationUser('customer');
+    $staff = createReservationUser('staff');
+    $vehicle = createReservationVehicle();
+    $reservation = createPaidConfirmedReservation(
+        $vehicle,
+        $customer,
+        $staff,
+        '2030-04-11 09:00:00',
+        '2030-04-12 09:00:00',
+    );
+
+    $this->actingAs($staff)
+        ->post(route('staff.reservations.pickup', $reservation), moduleSixPickupPayload())
+        ->assertRedirect();
+
+    $this->travelTo('2030-04-12 12:00:00');
+
+    $this->actingAs($staff)
+        ->post(route('staff.reservations.return', $reservation), moduleSixReturnPayload([
+            'odometer' => 1030,
+            'fuel_level' => 6,
+            'damage_notes' => 'New bumper scratch.',
+            'charges' => [
+                [
+                    'charge_type' => 'fuel',
+                    'description' => 'Fuel top-up to match the pickup level.',
+                    'amount' => '600.00',
+                ],
+                [
+                    'charge_type' => 'damage',
+                    'description' => 'Bumper scratch repair.',
+                    'amount' => '1000.00',
+                ],
+            ],
+            'deposit_refund_method' => 'cash',
+        ]))
+        ->assertRedirect(route('staff.reservations.show', $reservation));
+
+    expect($reservation->fresh()->status)->toBe('completed')
+        ->and($reservation->fresh()->completed_at->toDateTimeString())->toBe('2030-04-12 12:00:00')
+        ->and($vehicle->fresh()->current_mileage)->toBe(1030);
+
+    $this->assertDatabaseHas('reservation_charges', [
+        'reservation_id' => $reservation->id,
+        'charge_type' => 'late',
+        'amount' => '400.00',
+    ]);
+    $this->assertDatabaseHas('reservation_charges', [
+        'reservation_id' => $reservation->id,
+        'charge_type' => 'fuel',
+        'amount' => '600.00',
+    ]);
+    $this->assertDatabaseHas('reservation_charges', [
+        'reservation_id' => $reservation->id,
+        'charge_type' => 'damage',
+        'amount' => '1000.00',
+    ]);
+    $this->assertDatabaseHas('payments', [
+        'reservation_id' => $reservation->id,
+        'kind' => 'deposit_refund',
+        'amount' => '3000.00',
+    ]);
+    $this->assertDatabaseCount('deposit_deductions', 3);
+    $this->assertDatabaseHas('deposit_deductions', ['amount' => '400.00']);
+    $this->assertDatabaseHas('deposit_deductions', ['amount' => '600.00']);
+    $this->assertDatabaseHas('deposit_deductions', ['amount' => '1000.00']);
+    $this->assertDatabaseMissing('vehicle_booking_blocks', ['reservation_id' => $reservation->id]);
+    $this->assertDatabaseHas('reservation_status_history', [
+        'reservation_id' => $reservation->id,
+        'from_status' => 'active',
+        'to_status' => 'completed',
+    ]);
+});
+
+test('a return more than the extra-day threshold is charged using the snapshotted daily rate', function () {
+    $this->travelTo('2030-04-11 09:00:00');
+    Storage::fake('local');
+    $customer = createReservationUser('customer');
+    $staff = createReservationUser('staff');
+    $reservation = createPaidConfirmedReservation(
+        createReservationVehicle(),
+        $customer,
+        $staff,
+        '2030-04-11 09:00:00',
+        '2030-04-12 09:00:00',
+    );
+
+    $this->actingAs($staff)
+        ->post(route('staff.reservations.pickup', $reservation), moduleSixPickupPayload())
+        ->assertRedirect();
+
+    $this->travelTo('2030-04-12 13:01:00');
+
+    $this->actingAs($staff)
+        ->post(route('staff.reservations.return', $reservation), moduleSixReturnPayload([
+            'deposit_refund_method' => 'cash',
+        ]))
+        ->assertRedirect();
+
+    $this->assertDatabaseHas('reservation_charges', [
+        'reservation_id' => $reservation->id,
+        'charge_type' => 'late',
+        'amount' => '1500.00',
+    ]);
+});
+
+test('a return exactly at the extra-day threshold still uses hourly late fees after the grace period', function () {
+    $this->travelTo('2030-04-11 09:00:00');
+    Storage::fake('local');
+    $customer = createReservationUser('customer');
+    $staff = createReservationUser('staff');
+    $reservation = createPaidConfirmedReservation(
+        createReservationVehicle(),
+        $customer,
+        $staff,
+        '2030-04-11 09:00:00',
+        '2030-04-12 09:00:00',
+    );
+
+    $this->actingAs($staff)
+        ->post(route('staff.reservations.pickup', $reservation), moduleSixPickupPayload())
+        ->assertRedirect();
+
+    $this->travelTo('2030-04-12 13:00:00');
+
+    $this->actingAs($staff)
+        ->post(route('staff.reservations.return', $reservation), moduleSixReturnPayload([
+            'deposit_refund_method' => 'cash',
+        ]))
+        ->assertRedirect();
+
+    $this->assertDatabaseHas('reservation_charges', [
+        'reservation_id' => $reservation->id,
+        'charge_type' => 'late',
+        'amount' => '600.00',
+    ]);
+});
+
+test('return fuel mismatches require a separately itemized fuel charge', function () {
+    $this->travelTo('2030-04-11 09:00:00');
+    Storage::fake('local');
+    $customer = createReservationUser('customer');
+    $staff = createReservationUser('staff');
+    $reservation = createPaidConfirmedReservation(
+        createReservationVehicle(),
+        $customer,
+        $staff,
+        '2030-04-11 09:00:00',
+        '2030-04-12 09:00:00',
+    );
+
+    $this->actingAs($staff)
+        ->post(route('staff.reservations.pickup', $reservation), moduleSixPickupPayload())
+        ->assertRedirect();
+
+    $this->travelTo('2030-04-12 09:00:00');
+    $this->actingAs($staff)
+        ->from(route('staff.reservations.show', $reservation))
+        ->post(
+            route('staff.reservations.return', $reservation),
+            moduleSixReturnPayload(['fuel_level' => 6]),
+        )
+        ->assertRedirect(route('staff.reservations.show', $reservation))
+        ->assertSessionHasErrors('charges');
+
+    expect($reservation->fresh()->status)->toBe('active');
+    $this->assertDatabaseMissing('rental_events', [
+        'reservation_id' => $reservation->id,
+        'event_type' => 'return',
+    ]);
+    $this->assertDatabaseHas('vehicle_booking_blocks', ['reservation_id' => $reservation->id]);
+    $this->assertDatabaseCount('reservation_charges', 0);
+});
+
+test('excess return charges remain collectible after the deposit is exhausted', function () {
+    $this->travelTo('2030-04-11 09:00:00');
+    Storage::fake('local');
+    $customer = createReservationUser('customer');
+    $staff = createReservationUser('staff');
+    $reservation = createPaidConfirmedReservation(
+        createReservationVehicle(),
+        $customer,
+        $staff,
+        '2030-04-11 09:00:00',
+        '2030-04-12 09:00:00',
+    );
+
+    $this->actingAs($staff)
+        ->post(route('staff.reservations.pickup', $reservation), moduleSixPickupPayload())
+        ->assertRedirect();
+
+    $this->travelTo('2030-04-12 09:00:00');
+    $this->actingAs($staff)
+        ->post(route('staff.reservations.return', $reservation), moduleSixReturnPayload([
+            'charges' => [[
+                'charge_type' => 'damage',
+                'description' => 'Replacement part and labor.',
+                'amount' => '6000.00',
+            ]],
+        ]))
+        ->assertRedirect();
+
+    expect(app(ReservationWorkflowService::class)->outstandingChargeAmount($reservation->fresh()))
+        ->toBe('1000.00');
+
+    $this->actingAs($staff)
+        ->from(route('staff.reservations.show', $reservation))
+        ->post(route('staff.reservations.charge-payments.store', $reservation), [
+            'amount' => '1000.01',
+            'method' => 'cash',
+        ])
+        ->assertRedirect(route('staff.reservations.show', $reservation))
+        ->assertSessionHasErrors('amount');
+
+    $this->assertDatabaseCount('payments', 3);
+
+    $this->actingAs($staff)
+        ->post(route('staff.reservations.charge-payments.store', $reservation), [
+            'amount' => '1000.00',
+            'method' => 'cash',
+        ])
+        ->assertRedirect();
+
+    expect(app(ReservationWorkflowService::class)->outstandingChargeAmount($reservation->fresh()))
+        ->toBe('0.00');
+    $this->assertDatabaseHas('payments', [
+        'reservation_id' => $reservation->id,
+        'kind' => 'charge_payment',
+        'amount' => '1000.00',
+    ]);
+    $this->assertDatabaseCount('payments', 4);
+});
+
+test('return remains active and retains its booking block until the deposit refund method is provided', function () {
+    $this->travelTo('2030-04-11 09:00:00');
+    Storage::fake('local');
+    $customer = createReservationUser('customer');
+    $staff = createReservationUser('staff');
+    $reservation = createPaidConfirmedReservation(
+        createReservationVehicle(),
+        $customer,
+        $staff,
+        '2030-04-11 09:00:00',
+        '2030-04-12 09:00:00',
+    );
+
+    $this->actingAs($staff)
+        ->post(route('staff.reservations.pickup', $reservation), moduleSixPickupPayload())
+        ->assertRedirect();
+
+    $this->travelTo('2030-04-12 09:00:00');
+    $this->actingAs($staff)
+        ->from(route('staff.reservations.show', $reservation))
+        ->post(
+            route('staff.reservations.return', $reservation),
+            moduleSixReturnPayload(),
+        )
+        ->assertRedirect(route('staff.reservations.show', $reservation))
+        ->assertSessionHasErrors('deposit_refund_method');
+
+    expect($reservation->fresh()->status)->toBe('active');
+    $this->assertDatabaseMissing('rental_events', [
+        'reservation_id' => $reservation->id,
+        'event_type' => 'return',
+    ]);
+    $this->assertDatabaseHas('vehicle_booking_blocks', ['reservation_id' => $reservation->id]);
+    expect(Storage::disk('local')->allFiles('rental-event-photos'))->toHaveCount(1);
+
+    $this->actingAs($staff)
+        ->post(route('staff.reservations.return', $reservation), moduleSixReturnPayload([
+            'deposit_refund_method' => 'cash',
+        ]))
+        ->assertRedirect();
+
+    expect($reservation->fresh()->status)->toBe('completed');
+    $this->assertDatabaseMissing('vehicle_booking_blocks', ['reservation_id' => $reservation->id]);
+});
+
+/**
+ * @return array<string, mixed>
+ */
+function moduleSixPickupPayload(array $overrides = []): array
+{
+    return array_replace([
+        'odometer' => 1000,
+        'fuel_level' => 7,
+        'damage_notes' => 'No additional damage noted.',
+        'notes' => 'Keys and documents handed over.',
+        'photos' => [UploadedFile::fake()->image('pickup-inspection.jpg')],
+        'balance_method' => 'cash',
+        'balance_reference' => null,
+        'deposit_method' => 'cash',
+        'deposit_reference' => null,
+    ], $overrides);
+}
+
+/**
+ * @return array<string, mixed>
+ */
+function moduleSixReturnPayload(array $overrides = []): array
+{
+    return array_replace([
+        'odometer' => 1025,
+        'fuel_level' => 7,
+        'damage_notes' => null,
+        'notes' => null,
+        'photos' => [UploadedFile::fake()->image('return-inspection.jpg')],
+        'charges' => [],
+    ], $overrides);
+}
+
 function createReservationUser(string $role): User
 {
     Role::findOrCreate($role, 'web');

@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Services\RentalSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Validator;
@@ -46,7 +47,7 @@ class StoreReservationRequest extends FormRequest
                 if (! $validator->errors()->has('date_of_birth')) {
                     $age = CarbonImmutable::parse($this->input('date_of_birth'))->age;
 
-                    if ($age < (int) config('rental.minimum_age')) {
+                    if ($age < (int) app(RentalSettings::class)->get('minimum_age')) {
                         $validator->errors()->add(
                             'date_of_birth',
                             'You must meet the minimum age requirement to rent a vehicle.',

@@ -38,13 +38,16 @@ Other outcomes: Rejected, Cancelled, Expired, No-show.
 - Cancelled by the business: full refund, or a replacement car if the customer agrees.
 
 ### Pickup and return
-- Staff record mileage, fuel level, existing damage and photos both times.
-- 1-hour* grace period, then an hourly* late fee. More than 4 hours* late counts as an extra day.
-- Fuel must match the pickup level.
-- Deposit is refunded after inspection, less itemized charges (late, fuel, damage, cleaning).
+- Staff record odometer, fuel level, condition, notes, and private inspection photos at pickup and return.
+- Pickup records the remaining rental balance and full security deposit before the reservation becomes Active.
+- An Active reservation keeps the vehicle unavailable, including when overdue, until staff records its return.
+- After the 1-hour* return grace period, charge started hours at the snapshotted hourly rate. Beyond the 4-hour* threshold, replace hourly late fees with a full snapshotted daily rate for each started 24 hours late.
+- Return fuel must match the pickup level. When it does not, staff enter the actual itemized fuel charge; no fuel unit price is assumed.
+- Apply itemized charges against the security deposit, refund any remaining deposit, and collect any excess charges separately. Outstanding excess remains visible for later collection.
 
 ## Security and privacy
 - IDs and licenses go on a private disk, viewable only by the owner and authorized staff.
+- Pickup and return inspection photos stay on a private disk and require reservation-owner or staff authorization to download.
 - Enforce permissions on the server.
 - Log who approved, rejected, cancelled or recorded a payment.
 
@@ -55,4 +58,4 @@ Other outcomes: Rejected, Cancelled, Expired, No-show.
 4. Reservations and document verification
 5. Payments and deposits
 6. Pickup and return
-7. Dashboard, reports and settings
+7. Staff operations dashboard, admin reports and configurable booking/payment settings

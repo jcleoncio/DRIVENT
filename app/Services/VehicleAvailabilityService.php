@@ -11,6 +11,10 @@ use Illuminate\Support\Facades\DB;
 
 class VehicleAvailabilityService
 {
+    public function __construct(
+        private readonly RentalSettings $settings,
+    ) {}
+
     /**
      * @param  Builder<Vehicle>  $vehicles
      * @return Builder<Vehicle>
@@ -60,7 +64,7 @@ class VehicleAvailabilityService
     private function blockedEndAt(CarbonInterface $returnAt): CarbonImmutable
     {
         return CarbonImmutable::instance($returnAt)
-            ->addHours((int) config('rental.vehicle_gap_hours'));
+            ->addHours((int) $this->settings->get('vehicle_gap_hours'));
     }
 
     private function applyOverlapRules(

@@ -1,5 +1,15 @@
 import { Link, usePage } from '@inertiajs/react';
-import { CalendarDays, CarFront, ClipboardList, LayoutGrid, ShieldCheck, Tags, Users } from 'lucide-react';
+import {
+    CalendarDays,
+    CarFront,
+    ChartNoAxesCombined,
+    ClipboardList,
+    LayoutGrid,
+    Settings2,
+    ShieldCheck,
+    Tags,
+    Users,
+} from 'lucide-react';
 import AppLogo from '@/components/app-logo';
 import { NavFooter } from '@/components/nav-footer';
 import { NavMain } from '@/components/nav-main';
@@ -15,6 +25,8 @@ import {
 } from '@/components/ui/sidebar';
 import { dashboard } from '@/routes';
 import { index as staffAccounts } from '@/routes/admin/staff-accounts';
+import { index as adminReports } from '@/actions/App/Http/Controllers/Admin/ReportController';
+import { edit as rentalSettings } from '@/actions/App/Http/Controllers/Admin/RentalSettingsController';
 import { dashboard as staffDashboard } from '@/routes/staff';
 import { index as customerReservations } from '@/routes/customer/reservations';
 import { index as staffReservations } from '@/routes/staff/reservations';
@@ -85,6 +97,16 @@ export function AppSidebar() {
             title: 'Staff accounts',
             href: staffAccounts(),
             icon: Users,
+        });
+        roleNavItems.push({
+            title: 'Reports',
+            href: adminReports(),
+            icon: ChartNoAxesCombined,
+        });
+        roleNavItems.push({
+            title: 'Business settings',
+            href: rentalSettings(),
+            icon: Settings2,
         });
     }
 

@@ -3,12 +3,13 @@
 namespace App\Http\Controllers\Customer;
 
 use App\Http\Controllers\Controller;
-use App\Http\Requests\SubmitDownPaymentProofRequest;
 use App\Http\Requests\StoreReservationRequest;
+use App\Http\Requests\SubmitDownPaymentProofRequest;
 use App\Models\Payment;
 use App\Models\PaymentSubmission;
 use App\Models\Reservation;
 use App\Models\Vehicle;
+use App\Services\RentalSettings;
 use App\Services\ReservationWorkflowService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -36,6 +37,7 @@ class ReservationController extends Controller
         Request $request,
         int $reservation,
         ReservationWorkflowService $workflow,
+        RentalSettings $settings,
     ): Response {
         $record = Reservation::query()
             ->where('customer_id', $request->user()->id)
@@ -48,7 +50,7 @@ class ReservationController extends Controller
             ])
             ->findOrFail($reservation);
 
-        $paymentChannels = $this->availablePaymentChannels();
+        $paymentChannels = $settings->availablePaymentChannels();
 
         return Inertia::render('reservations/show', [
             'reservation' => $this->reservationData($record, $workflow),
@@ -167,37 +169,5 @@ class ReservationController extends Controller
                     'proof_url' => route('payment-submission-proofs.show', $submission),
                 ])->values()->all(),
         ];
-    }
-
-    /**
-     * @return array<int, array{
-     *     method: string,
-     *     label: string,
-     *     account_name: string,
-     *     account_number: string,
-     *     bank_name: ?string,
-     *     qr_image_url: ?string
-     * }>
-     */
-    private function availablePaymentChannels(): array
-    {
-        return collect(config('payment.channels', []))
-            ->filter(fn (array $channel): bool => (bool) ($channel['enabled'] ?? false))
-            ->filter(fn (array $channel): bool => filled($channel['account_name'] ?? null))
-            ->filter(fn (array $channel): bool => filled($channel['account_number'] ?? null))
-            ->filter(fn (array $channel): bool => ($channel['method'] ?? null) !== 'bank_transfer'
-                || filled($channel['bank_name'] ?? null))
-            ->map(fn (array $channel): array => [
-                'method' => (string) $channel['method'],
-                'label' => (string) $channel['label'],
-                'account_name' => (string) $channel['account_name'],
-                'account_number' => (string) $channel['account_number'],
-                'bank_name' => $channel['bank_name'] ?? null,
-                'qr_image_url' => filled($channel['qr_image_url'] ?? null)
-                    ? (string) $channel['qr_image_url']
-                    : null,
-            ])
-            ->values()
-            ->all();
     }
 }

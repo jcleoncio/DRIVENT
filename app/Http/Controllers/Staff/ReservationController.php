@@ -4,13 +4,20 @@ namespace App\Http\Controllers\Staff;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\CancelReservationByBusinessRequest;
+use App\Http\Requests\RecordRentalPickupRequest;
+use App\Http\Requests\RecordRentalReturnRequest;
+use App\Http\Requests\RecordReservationChargePaymentRequest;
+use App\Http\Requests\RejectPaymentSubmissionRequest;
 use App\Http\Requests\RejectReservationRequest;
 use App\Http\Requests\ReviewReservationDocumentRequest;
-use App\Http\Requests\RejectPaymentSubmissionRequest;
 use App\Http\Requests\StoreReservationPaymentRequest;
+use App\Models\DepositDeduction;
 use App\Models\Payment;
 use App\Models\PaymentSubmission;
+use App\Models\RentalEvent;
+use App\Models\RentalEventPhoto;
 use App\Models\Reservation;
+use App\Models\ReservationCharge;
 use App\Models\ReservationDocument;
 use App\Services\ReservationWorkflowService;
 use Illuminate\Http\RedirectResponse;
@@ -57,6 +64,10 @@ class ReservationController extends Controller
             'payments.recordedBy:id,name',
             'paymentSubmissions.submittedBy:id,name',
             'paymentSubmissions.reviewedBy:id,name',
+            'rentalEvents.recordedBy:id,name',
+            'rentalEvents.photos',
+            'charges.createdBy:id,name',
+            'charges.depositDeductions.recordedBy:id,name',
         ]);
 
         return Inertia::render('staff/reservations/show', [
@@ -132,6 +143,37 @@ class ReservationController extends Controller
                         'rejection_reason' => $submission->rejection_reason,
                         'proof_url' => route('payment-submission-proofs.show', $submission),
                     ])->values()->all(),
+                'rental_events' => $reservation->rentalEvents
+                    ->sortBy('occurred_at')
+                    ->map(fn (RentalEvent $event): array => [
+                        'id' => $event->id,
+                        'event_type' => $event->event_type,
+                        'occurred_at' => $event->occurred_at->toDateTimeString(),
+                        'odometer' => $event->odometer,
+                        'fuel_level' => $event->fuel_level,
+                        'damage_notes' => $event->damage_notes,
+                        'notes' => $event->notes,
+                        'recorded_by' => $event->recordedBy->name,
+                        'photos' => $event->photos->map(fn (RentalEventPhoto $photo): array => [
+                            'id' => $photo->id,
+                            'download_url' => route('rental-event-photos.show', $photo),
+                        ])->all(),
+                    ])->values()->all(),
+                'charges' => $reservation->charges
+                    ->sortBy('id')
+                    ->map(fn (ReservationCharge $charge): array => [
+                        'id' => $charge->id,
+                        'charge_type' => $charge->charge_type,
+                        'description' => $charge->description,
+                        'amount' => $charge->amount,
+                        'charged_at' => $charge->charged_at->toDateTimeString(),
+                        'created_by' => $charge->createdBy->name,
+                        'deposit_deductions' => $charge->depositDeductions
+                            ->map(fn (DepositDeduction $deduction): array => [
+                                'amount' => $deduction->amount,
+                                'recorded_by' => $deduction->recordedBy->name,
+                            ])->all(),
+                    ])->values()->all(),
             ],
             'canApprove' => $reservation->status === 'pending',
             'canRecordDownPayment' => $reservation->status === 'awaiting_down_payment'
@@ -144,6 +186,17 @@ class ReservationController extends Controller
                 ['awaiting_down_payment', 'confirmed'],
                 true,
             ) && $reservation->pickup_at->isFuture(),
+            'canRecordPickup' => $reservation->status === 'confirmed'
+                && $reservation->rentalEvents->isEmpty(),
+            'canRecordReturn' => $reservation->status === 'active'
+                && $reservation->rentalEvents->contains('event_type', 'pickup')
+                && ! $reservation->rentalEvents->contains('event_type', 'return'),
+            'canRecordChargePayment' => $reservation->status === 'completed'
+                && $workflow->outstandingChargeAmount($reservation) !== '0.00',
+            'balanceDueAmount' => $workflow->balanceDueAmount($reservation),
+            'securityDepositDueAmount' => $workflow->securityDepositDueAmount($reservation),
+            'securityDepositHeldAmount' => $workflow->securityDepositHeldAmount($reservation),
+            'outstandingChargeAmount' => $workflow->outstandingChargeAmount($reservation),
         ]);
     }
 
@@ -182,6 +235,39 @@ class ReservationController extends Controller
 
         return to_route('staff.reservations.show', $reservation)
             ->with('success', $payment->kind === 'refund' ? 'Refund recorded.' : 'Down payment recorded.');
+    }
+
+    public function recordPickup(
+        RecordRentalPickupRequest $request,
+        Reservation $reservation,
+        ReservationWorkflowService $workflow,
+    ): RedirectResponse {
+        $workflow->recordPickup($reservation, $request->user(), $request->validated());
+
+        return to_route('staff.reservations.show', $reservation)
+            ->with('success', 'Pickup inspection recorded and rental started.');
+    }
+
+    public function recordReturn(
+        RecordRentalReturnRequest $request,
+        Reservation $reservation,
+        ReservationWorkflowService $workflow,
+    ): RedirectResponse {
+        $workflow->recordReturn($reservation, $request->user(), $request->validated());
+
+        return to_route('staff.reservations.show', $reservation)
+            ->with('success', 'Return inspection recorded and rental completed.');
+    }
+
+    public function storeChargePayment(
+        RecordReservationChargePaymentRequest $request,
+        Reservation $reservation,
+        ReservationWorkflowService $workflow,
+    ): RedirectResponse {
+        $workflow->recordChargePayment($reservation, $request->user(), $request->validated());
+
+        return to_route('staff.reservations.show', $reservation)
+            ->with('success', 'Outstanding return charge payment recorded.');
     }
 
     public function approvePaymentSubmission(

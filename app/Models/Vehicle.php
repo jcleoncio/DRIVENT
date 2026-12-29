@@ -48,4 +48,9 @@ class Vehicle extends Model
     {
         return $this->hasMany(VehiclePhoto::class)->orderBy('sort_order')->orderBy('id');
     }
+
+    public function bookingBlocks(): HasMany
+    {
+        return $this->hasMany(VehicleBookingBlock::class);
+    }
 }

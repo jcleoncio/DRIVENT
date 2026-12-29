@@ -286,7 +286,7 @@ A forfeited down payment is simply one that is not refunded. It is already count
 | `rejection_reason` | VARCHAR(500) | Yes | - |
 | `created_at`, `updated_at` | DATETIME(0) | Yes | - |
 
-Store proof files on the private disk and serve them only to the reservation owner, staff, or admin through an authorized download route. A customer submission does not create a `payments` ledger row or confirm the reservation. Staff verify the transfer arrived, then approve the submission; approval creates the ledger row and confirms the reservation in one transaction. A timely pending proof keeps the awaiting reservation blocked until review. Rejection after its payment deadline expires the reservation and removes its booking block. Company GCash/bank account details and optional QR image URLs are deployment configuration until the settings module provides a management screen.
+Store proof files on the private disk and serve them only to the reservation owner, staff, or admin through an authorized download route. A customer submission does not create a `payments` ledger row or confirm the reservation. Staff verify the transfer arrived, then approve the submission; approval creates the ledger row and confirms the reservation in one transaction. A timely pending proof keeps the awaiting reservation blocked until review. Rejection after its payment deadline expires the reservation and removes its booking block. Admin-managed GCash/bank transfer instructions and optional QR image URLs are persisted in `app_settings`.
 
 ### `deposit_deductions`
 
@@ -315,7 +315,7 @@ Each itemized charge may be paid by deposit, collected in excess of the deposit,
 | `charged_at` | DATETIME(0) | No | Index |
 | `created_at`, `updated_at` | DATETIME(0) | Yes | - |
 
-Late charges are calculated only after the agreed `expected_return_at`: apply `pickup_grace_minutes_snapshot`, then calculate from `hourly_late_fee_snapshot`, and apply `extra_day_threshold_hours_snapshot`. Save the final itemized amount as a `reservation_charges` row. Booking periods themselves round up per 24 hours.
+Late charges are calculated only after the agreed `expected_return_at`. Up to the snapshotted extra-day threshold, subtract `pickup_grace_minutes_snapshot`, round remaining late time up to started hours, and multiply by `hourly_late_fee_snapshot`. Beyond that threshold, replace hourly fees with the snapshotted daily rate for each started 24 hours late. Save the final itemized amount as a `reservation_charges` row. Booking periods themselves round up per 24 hours.
 
 ## Pickup and return
 
@@ -344,6 +344,10 @@ Late charges are calculated only after the agreed `expected_return_at`: apply `p
 | `path` | VARCHAR(500) | No | - |
 | `caption` | VARCHAR(255) | Yes | - |
 | `created_at`, `updated_at` | DATETIME(0) | Yes | - |
+
+Pickup records the full remaining rental balance and security deposit in `payments` in the same transaction as the pickup event. The reservation becomes `active` only after that succeeds. Return records inspection data and photos, itemizes charges, allocates available deposit to those charges, records any deposit refund and collected excess, marks the reservation `completed`, and removes its booking block in one transaction. If the deposit is insufficient, the uncollected excess remains an outstanding charge balance and staff can record later collection. An `active` reservation remains unavailable past its agreed return until the return is recorded.
+
+Fuel is stored in eighths and compared exactly. If return fuel differs from pickup, staff must enter an itemized fuel charge; no fuel unit price is assumed. Store inspection photos on the private disk and serve them only to the reservation owner or staff/admin through an authorized download route.
 
 ## Settings, reports, and audit
 
@@ -390,6 +394,8 @@ No separate report tables are required initially. Dashboards can aggregate `rese
 - itemized charges
 - overdue returns and no-shows
 - staff actions through `audit_logs`
+
+The admin report filters payment income by `payments.paid_at` and deductions by `deposit_deductions.deducted_at`. Net revenue includes down payments, balances, charge payments, and deposit deductions, then subtracts recorded down-payment refunds; security-deposit collections and security-deposit refunds are excluded. The staff dashboard summarizes current operations and upcoming pickups/returns without changing reservation history.
 
 ## MariaDB 10.4 notes
 

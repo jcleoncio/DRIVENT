@@ -131,4 +131,14 @@ class Reservation extends Model
     {
         return $this->hasMany(PaymentSubmission::class);
     }
+
+    public function charges(): HasMany
+    {
+        return $this->hasMany(ReservationCharge::class);
+    }
+
+    public function depositDeductions(): HasMany
+    {
+        return $this->hasMany(DepositDeduction::class);
+    }
 }

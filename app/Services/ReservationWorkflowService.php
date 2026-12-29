@@ -3,14 +3,18 @@
 namespace App\Services;
 
 use App\Models\AuditLog;
+use App\Models\DepositDeduction;
 use App\Models\Payment;
 use App\Models\PaymentSubmission;
+use App\Models\RentalEvent;
 use App\Models\Reservation;
+use App\Models\ReservationCharge;
 use App\Models\ReservationDocument;
 use App\Models\ReservationStatusHistory;
 use App\Models\User;
 use App\Models\Vehicle;
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -22,6 +26,7 @@ class ReservationWorkflowService
 {
     public function __construct(
         private readonly VehicleAvailabilityService $availability,
+        private readonly RentalSettings $settings,
     ) {}
 
     /**
@@ -34,7 +39,8 @@ class ReservationWorkflowService
         $dateOfBirth = CarbonImmutable::parse($data['date_of_birth']);
         $licenseExpiresAt = CarbonImmutable::parse($data['license_expires_at'])->startOfDay();
         $ageAtBooking = $dateOfBirth->age;
-        $minimumAge = (int) config('rental.minimum_age');
+        $rentalSettings = $this->settings->all();
+        $minimumAge = (int) $rentalSettings['minimum_age'];
 
         if ($ageAtBooking < $minimumAge) {
             throw ValidationException::withMessages([
@@ -60,6 +66,7 @@ class ReservationWorkflowService
                 $dateOfBirth,
                 $ageAtBooking,
                 $minimumAge,
+                $rentalSettings,
                 $licenseExpiresAt,
                 &$storedPaths,
             ): Reservation {
@@ -100,7 +107,7 @@ class ReservationWorkflowService
                 }
 
                 $downPaymentPercentBasisPoints = $this->decimalToMinorUnits(
-                    (string) config('rental.down_payment_percent'),
+                    (string) $rentalSettings['down_payment_percent'],
                 );
                 $downPaymentCents = $this->percentageOfMinorUnits(
                     $rentalFeeCents,
@@ -117,17 +124,17 @@ class ReservationWorkflowService
                     'customer_age_at_booking' => $ageAtBooking,
                     'rental_fee' => $this->minorUnitsToDecimal($rentalFeeCents),
                     'daily_rate_snapshot' => $lockedVehicle->daily_rate,
-                    'down_payment_percent_snapshot' => config('rental.down_payment_percent'),
+                    'down_payment_percent_snapshot' => $rentalSettings['down_payment_percent'],
                     'down_payment_amount_snapshot' => $this->minorUnitsToDecimal($downPaymentCents),
                     'security_deposit_snapshot' => $lockedVehicle->security_deposit,
                     'minimum_age_snapshot' => $minimumAge,
-                    'down_payment_due_hours_snapshot' => (int) config('rental.down_payment_due_hours'),
-                    'cancellation_refund_hours_snapshot' => (int) config('rental.cancellation_refund_hours'),
-                    'no_show_after_hours_snapshot' => (int) config('rental.no_show_after_hours'),
-                    'pickup_grace_minutes_snapshot' => (int) config('rental.pickup_grace_minutes'),
-                    'hourly_late_fee_snapshot' => config('rental.hourly_late_fee'),
-                    'extra_day_threshold_hours_snapshot' => (int) config('rental.extra_day_threshold_hours'),
-                    'vehicle_gap_hours_snapshot' => (int) config('rental.vehicle_gap_hours'),
+                    'down_payment_due_hours_snapshot' => (int) $rentalSettings['down_payment_due_hours'],
+                    'cancellation_refund_hours_snapshot' => (int) $rentalSettings['cancellation_refund_hours'],
+                    'no_show_after_hours_snapshot' => (int) $rentalSettings['no_show_after_hours'],
+                    'pickup_grace_minutes_snapshot' => (int) $rentalSettings['pickup_grace_minutes'],
+                    'hourly_late_fee_snapshot' => $rentalSettings['hourly_late_fee'],
+                    'extra_day_threshold_hours_snapshot' => (int) $rentalSettings['extra_day_threshold_hours'],
+                    'vehicle_gap_hours_snapshot' => (int) $rentalSettings['vehicle_gap_hours'],
                 ]);
 
                 $this->storeDocument(
@@ -694,6 +701,517 @@ class ReservationWorkflowService
         return $payment;
     }
 
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    public function recordPickup(Reservation $reservation, User $staff, array $data): RentalEvent
+    {
+        $storedPaths = [];
+
+        try {
+            return DB::transaction(function () use (
+                $reservation,
+                $staff,
+                $data,
+                &$storedPaths,
+            ): RentalEvent {
+                $lockedVehicle = Vehicle::query()
+                    ->whereKey($reservation->vehicle_id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+                $lockedReservation = Reservation::query()
+                    ->whereKey($reservation->getKey())
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                if ($lockedReservation->vehicle_id !== $lockedVehicle->id) {
+                    throw ValidationException::withMessages([
+                        'reservation' => 'The reservation vehicle changed. Reload and try again.',
+                    ]);
+                }
+
+                if (
+                    $lockedReservation->status !== 'confirmed'
+                    || $lockedReservation->rentalEvents()->where('event_type', 'pickup')->exists()
+                    || $lockedReservation->rentalEvents()->where('event_type', 'return')->exists()
+                ) {
+                    throw ValidationException::withMessages([
+                        'reservation' => 'Only confirmed reservations without a pickup can be checked out.',
+                    ]);
+                }
+
+                if ($lockedVehicle->status !== 'available') {
+                    throw ValidationException::withMessages([
+                        'vehicle' => 'This vehicle is not available for pickup.',
+                    ]);
+                }
+
+                if (! $lockedReservation->bookingBlock()->where('vehicle_id', $lockedVehicle->id)->exists()) {
+                    throw ValidationException::withMessages([
+                        'reservation' => 'The reservation has no active vehicle booking block.',
+                    ]);
+                }
+
+                if (
+                    $lockedReservation->pickup_at
+                        ->copy()
+                        ->addHours($lockedReservation->no_show_after_hours_snapshot)
+                        ->lte(now())
+                ) {
+                    throw ValidationException::withMessages([
+                        'reservation' => 'The pickup window has ended; this reservation can no longer be checked out.',
+                    ]);
+                }
+
+                if ($this->paymentTotalMinorUnits($lockedReservation->id, 'down_payment') !==
+                    $this->decimalToMinorUnits((string) $lockedReservation->down_payment_amount_snapshot)) {
+                    throw ValidationException::withMessages([
+                        'payment' => 'The full down payment must be recorded before vehicle pickup.',
+                    ]);
+                }
+
+                $odometer = (int) $data['odometer'];
+
+                if ($odometer < $lockedVehicle->current_mileage) {
+                    throw ValidationException::withMessages([
+                        'odometer' => 'Pickup mileage cannot be less than the vehicle\'s current mileage.',
+                    ]);
+                }
+
+                $balanceDue = $this->balanceDueMinorUnits($lockedReservation);
+                $depositDue = $this->securityDepositDueMinorUnits($lockedReservation);
+                $rentalFeeCents = $this->decimalToMinorUnits((string) $lockedReservation->rental_fee);
+                $balancePaid = $this->paymentTotalMinorUnits($lockedReservation->id, 'down_payment')
+                    + $this->paymentTotalMinorUnits($lockedReservation->id, 'balance');
+                $depositPaid = $this->paymentTotalMinorUnits($lockedReservation->id, 'security_deposit');
+
+                if ($balancePaid > $rentalFeeCents) {
+                    throw ValidationException::withMessages([
+                        'payment' => 'Recorded rental payments exceed the snapshotted rental fee.',
+                    ]);
+                }
+
+                if ($depositPaid > $this->decimalToMinorUnits(
+                    (string) $lockedReservation->security_deposit_snapshot,
+                )) {
+                    throw ValidationException::withMessages([
+                        'payment' => 'Recorded security deposits exceed the snapshotted deposit.',
+                    ]);
+                }
+
+                $balanceMethod = $data['balance_method'] ?? null;
+                $depositMethod = $data['deposit_method'] ?? null;
+
+                if ($balanceDue > 0 && ! is_string($balanceMethod)) {
+                    throw ValidationException::withMessages([
+                        'balance_method' => 'Select how the remaining rental balance was collected.',
+                    ]);
+                }
+
+                if ($depositDue > 0 && ! is_string($depositMethod)) {
+                    throw ValidationException::withMessages([
+                        'deposit_method' => 'Select how the security deposit was collected.',
+                    ]);
+                }
+
+                if ($balanceDue > 0) {
+                    $this->createRecordedPayment(
+                        $lockedReservation,
+                        $staff,
+                        'balance',
+                        $balanceMethod,
+                        $balanceDue,
+                        $data['balance_reference'] ?? null,
+                        'Remaining rental balance collected at vehicle pickup.',
+                    );
+                }
+
+                if ($depositDue > 0) {
+                    $this->createRecordedPayment(
+                        $lockedReservation,
+                        $staff,
+                        'security_deposit',
+                        $depositMethod,
+                        $depositDue,
+                        $data['deposit_reference'] ?? null,
+                        'Security deposit collected at vehicle pickup.',
+                    );
+                }
+
+                $event = $lockedReservation->rentalEvents()->create([
+                    'recorded_by' => $staff->id,
+                    'event_type' => 'pickup',
+                    'occurred_at' => now(),
+                    'odometer' => $odometer,
+                    'fuel_level' => (int) $data['fuel_level'],
+                    'damage_notes' => $data['damage_notes'] ?? null,
+                    'notes' => $data['notes'] ?? null,
+                ]);
+                $this->storeRentalEventPhotos($event, $data['photos'], $storedPaths);
+
+                $fromStatus = $lockedReservation->status;
+                $lockedReservation->update([
+                    'status' => 'active',
+                    'acted_by' => $staff->id,
+                ]);
+                $lockedVehicle->update(['current_mileage' => $odometer]);
+
+                $this->recordStatusChange(
+                    $lockedReservation,
+                    $fromStatus,
+                    'active',
+                    $staff,
+                    'Staff recorded vehicle pickup.',
+                );
+                $this->recordAudit(
+                    $staff,
+                    'reservation.pickup_recorded',
+                    $event,
+                    null,
+                    [
+                        'reservation_id' => $lockedReservation->id,
+                        'occurred_at' => $event->occurred_at->toDateTimeString(),
+                        'odometer' => $event->odometer,
+                        'fuel_level' => $event->fuel_level,
+                        'status' => 'active',
+                    ],
+                );
+
+                return $event;
+            });
+        } catch (Throwable $exception) {
+            if ($storedPaths !== [] && ! Storage::disk('local')->delete($storedPaths)) {
+                throw new RuntimeException(
+                    'The pickup could not be recorded and its inspection photos could not be removed.',
+                    previous: $exception,
+                );
+            }
+
+            throw $exception;
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    public function recordReturn(Reservation $reservation, User $staff, array $data): RentalEvent
+    {
+        $storedPaths = [];
+
+        try {
+            return DB::transaction(function () use (
+                $reservation,
+                $staff,
+                $data,
+                &$storedPaths,
+            ): RentalEvent {
+                $lockedVehicle = Vehicle::query()
+                    ->whereKey($reservation->vehicle_id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+                $lockedReservation = Reservation::query()
+                    ->whereKey($reservation->getKey())
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                if ($lockedReservation->vehicle_id !== $lockedVehicle->id) {
+                    throw ValidationException::withMessages([
+                        'reservation' => 'The reservation vehicle changed. Reload and try again.',
+                    ]);
+                }
+
+                $pickupEvent = $lockedReservation->rentalEvents()
+                    ->where('event_type', 'pickup')
+                    ->lockForUpdate()
+                    ->first();
+
+                if (
+                    $lockedReservation->status !== 'active'
+                    || $pickupEvent === null
+                    || $lockedReservation->rentalEvents()->where('event_type', 'return')->exists()
+                ) {
+                    throw ValidationException::withMessages([
+                        'reservation' => 'Only an active rental with a recorded pickup can be returned.',
+                    ]);
+                }
+
+                $odometer = (int) $data['odometer'];
+                $returnedAt = now();
+
+                if ($returnedAt->lt($pickupEvent->occurred_at)) {
+                    throw ValidationException::withMessages([
+                        'reservation' => 'Return time cannot be earlier than the recorded pickup.',
+                    ]);
+                }
+
+                if ($odometer < max($pickupEvent->odometer, $lockedVehicle->current_mileage)) {
+                    throw ValidationException::withMessages([
+                        'odometer' => 'Return mileage cannot be less than pickup or current vehicle mileage.',
+                    ]);
+                }
+
+                $fuelLevel = (int) $data['fuel_level'];
+                $fuelChargeRows = collect($data['charges'] ?? [])
+                    ->filter(fn (array $charge): bool => $charge['charge_type'] === 'fuel');
+
+                if ($fuelLevel !== $pickupEvent->fuel_level && $fuelChargeRows->isEmpty()) {
+                    throw ValidationException::withMessages([
+                        'charges' => 'Add an itemized fuel charge because the return fuel level differs from pickup.',
+                    ]);
+                }
+
+                if ($fuelLevel === $pickupEvent->fuel_level && $fuelChargeRows->isNotEmpty()) {
+                    throw ValidationException::withMessages([
+                        'charges' => 'A fuel charge is only allowed when the return fuel level differs from pickup.',
+                    ]);
+                }
+
+                $event = $lockedReservation->rentalEvents()->create([
+                    'recorded_by' => $staff->id,
+                    'event_type' => 'return',
+                    'occurred_at' => $returnedAt,
+                    'odometer' => $odometer,
+                    'fuel_level' => $fuelLevel,
+                    'damage_notes' => $data['damage_notes'] ?? null,
+                    'notes' => $data['notes'] ?? null,
+                ]);
+                $this->storeRentalEventPhotos($event, $data['photos'], $storedPaths);
+
+                $chargedAt = $event->occurred_at;
+                $lateCharge = $this->lateChargeMinorUnits($lockedReservation, $chargedAt);
+
+                if ($lateCharge > 0) {
+                    $this->createReservationCharge(
+                        $lockedReservation,
+                        $staff,
+                        'late',
+                        'Late return charge calculated from the reservation rate snapshots.',
+                        $lateCharge,
+                        $chargedAt,
+                    );
+                }
+
+                foreach ($data['charges'] ?? [] as $chargeData) {
+                    $this->createReservationCharge(
+                        $lockedReservation,
+                        $staff,
+                        $chargeData['charge_type'],
+                        $chargeData['description'],
+                        $this->decimalToMinorUnits((string) $chargeData['amount']),
+                        $chargedAt,
+                    );
+                }
+
+                $charges = $lockedReservation->charges()->orderBy('id')->get();
+                $depositAvailable = $this->securityDepositHeldMinorUnits($lockedReservation);
+
+                if ($depositAvailable < 0) {
+                    throw ValidationException::withMessages([
+                        'payment' => 'Recorded deposit refunds and deductions exceed the collected security deposit.',
+                    ]);
+                }
+
+                $deductedAmount = 0;
+
+                foreach ($charges as $charge) {
+                    $chargeAmount = $this->decimalToMinorUnits((string) $charge->amount);
+                    $deductionAmount = min($chargeAmount, $depositAvailable);
+
+                    if ($deductionAmount === 0) {
+                        continue;
+                    }
+
+                    $deduction = $lockedReservation->depositDeductions()->create([
+                        'charge_id' => $charge->id,
+                        'recorded_by' => $staff->id,
+                        'amount' => $this->minorUnitsToDecimal($deductionAmount),
+                        'deducted_at' => $chargedAt,
+                    ]);
+                    $this->recordAudit(
+                        $staff,
+                        'reservation.deposit_deduction_recorded',
+                        $deduction,
+                        null,
+                        [
+                            'reservation_id' => $lockedReservation->id,
+                            'charge_id' => $charge->id,
+                            'amount' => $deduction->amount,
+                        ],
+                    );
+
+                    $depositAvailable -= $deductionAmount;
+                    $deductedAmount += $deductionAmount;
+                }
+
+                if ($depositAvailable > 0) {
+                    $refundMethod = $data['deposit_refund_method'] ?? null;
+
+                    if (! is_string($refundMethod)) {
+                        throw ValidationException::withMessages([
+                            'deposit_refund_method' => 'Select how the remaining security deposit was refunded.',
+                        ]);
+                    }
+
+                    $this->createRecordedPayment(
+                        $lockedReservation,
+                        $staff,
+                        'deposit_refund',
+                        $refundMethod,
+                        $depositAvailable,
+                        $data['deposit_refund_reference'] ?? null,
+                        'Remaining security deposit refunded after return inspection.',
+                    );
+                }
+
+                $outstandingBeforePayment = $this->chargeTotalMinorUnits($lockedReservation)
+                    - $this->depositDeductionTotalMinorUnits($lockedReservation)
+                    - $this->paymentTotalMinorUnits($lockedReservation->id, 'charge_payment');
+                $chargePaymentAmount = filled($data['charge_payment_amount'] ?? null)
+                    ? $this->decimalToMinorUnits((string) $data['charge_payment_amount'])
+                    : 0;
+
+                if ($chargePaymentAmount > $outstandingBeforePayment) {
+                    throw ValidationException::withMessages([
+                        'charge_payment_amount' => 'The collected amount exceeds the charges remaining after the deposit deduction.',
+                    ]);
+                }
+
+                if ($chargePaymentAmount > 0) {
+                    $chargePaymentMethod = $data['charge_payment_method'] ?? null;
+
+                    if (! is_string($chargePaymentMethod)) {
+                        throw ValidationException::withMessages([
+                            'charge_payment_method' => 'Select how the additional charge was collected.',
+                        ]);
+                    }
+
+                    $this->createRecordedPayment(
+                        $lockedReservation,
+                        $staff,
+                        'charge_payment',
+                        $chargePaymentMethod,
+                        $chargePaymentAmount,
+                        $data['charge_payment_reference'] ?? null,
+                        'Additional return charges collected separately from the security deposit.',
+                    );
+                }
+
+                $fromStatus = $lockedReservation->status;
+                $lockedReservation->update([
+                    'status' => 'completed',
+                    'completed_at' => $chargedAt,
+                    'acted_by' => $staff->id,
+                ]);
+                $lockedVehicle->update(['current_mileage' => $odometer]);
+                $lockedReservation->bookingBlock()->delete();
+
+                $this->recordStatusChange(
+                    $lockedReservation,
+                    $fromStatus,
+                    'completed',
+                    $staff,
+                    'Staff recorded vehicle return and completed the rental.',
+                );
+                $this->recordAudit(
+                    $staff,
+                    'reservation.return_recorded',
+                    $event,
+                    null,
+                    [
+                        'reservation_id' => $lockedReservation->id,
+                        'occurred_at' => $chargedAt->toDateTimeString(),
+                        'odometer' => $event->odometer,
+                        'fuel_level' => $event->fuel_level,
+                        'charge_total' => $this->minorUnitsToDecimal(
+                            $this->chargeTotalMinorUnits($lockedReservation),
+                        ),
+                        'deposit_deductions' => $this->minorUnitsToDecimal($deductedAmount),
+                        'outstanding_charges' => $this->outstandingChargeMinorUnits($lockedReservation),
+                        'status' => 'completed',
+                    ],
+                );
+
+                return $event;
+            });
+        } catch (Throwable $exception) {
+            if ($storedPaths !== [] && ! Storage::disk('local')->delete($storedPaths)) {
+                throw new RuntimeException(
+                    'The return could not be recorded and its inspection photos could not be removed.',
+                    previous: $exception,
+                );
+            }
+
+            throw $exception;
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    public function recordChargePayment(
+        Reservation $reservation,
+        User $staff,
+        array $data,
+    ): Payment {
+        return DB::transaction(function () use ($reservation, $staff, $data): Payment {
+            $lockedReservation = Reservation::query()
+                ->whereKey($reservation->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($lockedReservation->status !== 'completed') {
+                throw ValidationException::withMessages([
+                    'payment' => 'Additional return charges can only be collected after the rental is completed.',
+                ]);
+            }
+
+            $amount = $this->decimalToMinorUnits((string) $data['amount']);
+            $outstanding = $this->outstandingChargeMinorUnits($lockedReservation);
+
+            if ($amount > $outstanding) {
+                throw ValidationException::withMessages([
+                    'amount' => 'The payment exceeds the outstanding return charges.',
+                ]);
+            }
+
+            if ($outstanding === 0) {
+                throw ValidationException::withMessages([
+                    'payment' => 'There are no outstanding return charges to collect.',
+                ]);
+            }
+
+            return $this->createRecordedPayment(
+                $lockedReservation,
+                $staff,
+                'charge_payment',
+                $data['method'],
+                $amount,
+                $data['reference'] ?? null,
+                $data['notes'] ?? 'Outstanding return charges collected.',
+            );
+        });
+    }
+
+    public function balanceDueAmount(Reservation $reservation): string
+    {
+        return $this->minorUnitsToDecimal($this->balanceDueMinorUnits($reservation));
+    }
+
+    public function securityDepositDueAmount(Reservation $reservation): string
+    {
+        return $this->minorUnitsToDecimal($this->securityDepositDueMinorUnits($reservation));
+    }
+
+    public function securityDepositHeldAmount(Reservation $reservation): string
+    {
+        return $this->minorUnitsToDecimal($this->securityDepositHeldMinorUnits($reservation));
+    }
+
+    public function outstandingChargeAmount(Reservation $reservation): string
+    {
+        return $this->minorUnitsToDecimal($this->outstandingChargeMinorUnits($reservation));
+    }
+
     public function downPaymentPaidAmount(Reservation $reservation): string
     {
         return $this->minorUnitsToDecimal(
@@ -1053,6 +1571,201 @@ class ReservationWorkflowService
             );
     }
 
+    private function balanceDueMinorUnits(Reservation $reservation): int
+    {
+        return max(
+            0,
+            $this->decimalToMinorUnits((string) $reservation->rental_fee)
+                - $this->paymentTotalMinorUnits($reservation->id, 'down_payment')
+                - $this->paymentTotalMinorUnits($reservation->id, 'balance'),
+        );
+    }
+
+    private function securityDepositDueMinorUnits(Reservation $reservation): int
+    {
+        return max(
+            0,
+            $this->decimalToMinorUnits((string) $reservation->security_deposit_snapshot)
+                - $this->paymentTotalMinorUnits($reservation->id, 'security_deposit'),
+        );
+    }
+
+    private function securityDepositHeldMinorUnits(Reservation $reservation): int
+    {
+        return $this->paymentTotalMinorUnits($reservation->id, 'security_deposit')
+            - $this->paymentTotalMinorUnits($reservation->id, 'deposit_refund')
+            - $this->depositDeductionTotalMinorUnits($reservation);
+    }
+
+    private function chargeTotalMinorUnits(Reservation $reservation): int
+    {
+        return $reservation->charges()
+            ->get(['amount'])
+            ->reduce(
+                fn (int $total, ReservationCharge $charge): int => $total
+                    + $this->decimalToMinorUnits((string) $charge->amount),
+                0,
+            );
+    }
+
+    private function depositDeductionTotalMinorUnits(Reservation $reservation): int
+    {
+        return $reservation->depositDeductions()
+            ->get(['amount'])
+            ->reduce(
+                fn (int $total, DepositDeduction $deduction): int => $total
+                    + $this->decimalToMinorUnits((string) $deduction->amount),
+                0,
+            );
+    }
+
+    private function outstandingChargeMinorUnits(Reservation $reservation): int
+    {
+        return max(
+            0,
+            $this->chargeTotalMinorUnits($reservation)
+                - $this->depositDeductionTotalMinorUnits($reservation)
+                - $this->paymentTotalMinorUnits($reservation->id, 'charge_payment'),
+        );
+    }
+
+    private function lateChargeMinorUnits(
+        Reservation $reservation,
+        CarbonInterface $returnedAt,
+    ): int {
+        $lateSeconds = max(
+            0,
+            $returnedAt->getTimestamp() - $reservation->expected_return_at->getTimestamp(),
+        );
+
+        if ($lateSeconds === 0) {
+            return 0;
+        }
+
+        $extraDayThresholdSeconds = $reservation->extra_day_threshold_hours_snapshot * 3600;
+
+        if ($lateSeconds > $extraDayThresholdSeconds) {
+            $extraDays = intdiv($lateSeconds + 86399, 86400);
+            $dailyRate = $this->decimalToMinorUnits((string) $reservation->daily_rate_snapshot);
+
+            $amount = $dailyRate * $extraDays;
+        } else {
+            $billableSeconds = max(
+                0,
+                $lateSeconds - ($reservation->pickup_grace_minutes_snapshot * 60),
+            );
+            $billableHours = intdiv($billableSeconds + 3599, 3600);
+            $amount = $this->decimalToMinorUnits((string) $reservation->hourly_late_fee_snapshot)
+                * $billableHours;
+        }
+
+        if ($amount > 999999999999) {
+            throw ValidationException::withMessages([
+                'return' => 'The calculated late charge exceeds the supported amount.',
+            ]);
+        }
+
+        return $amount;
+    }
+
+    private function createRecordedPayment(
+        Reservation $reservation,
+        User $staff,
+        string $kind,
+        string $method,
+        int $amount,
+        ?string $reference,
+        string $notes,
+    ): Payment {
+        $payment = $reservation->payments()->create([
+            'recorded_by' => $staff->id,
+            'kind' => $kind,
+            'method' => $method,
+            'amount' => $this->minorUnitsToDecimal($amount),
+            'reference' => $reference,
+            'notes' => $notes,
+            'paid_at' => now(),
+        ]);
+
+        $this->recordAudit(
+            $staff,
+            'reservation.payment_recorded',
+            $payment,
+            null,
+            [
+                'reservation_id' => $reservation->id,
+                'kind' => $payment->kind,
+                'method' => $payment->method,
+                'amount' => $payment->amount,
+                'reference' => $payment->reference,
+            ],
+        );
+
+        return $payment;
+    }
+
+    private function createReservationCharge(
+        Reservation $reservation,
+        User $staff,
+        string $chargeType,
+        string $description,
+        int $amount,
+        CarbonInterface $chargedAt,
+    ): ReservationCharge {
+        $charge = $reservation->charges()->create([
+            'created_by' => $staff->id,
+            'charge_type' => $chargeType,
+            'description' => $description,
+            'amount' => $this->minorUnitsToDecimal($amount),
+            'charged_at' => $chargedAt,
+        ]);
+
+        $this->recordAudit(
+            $staff,
+            'reservation.charge_recorded',
+            $charge,
+            null,
+            [
+                'reservation_id' => $reservation->id,
+                'charge_type' => $charge->charge_type,
+                'description' => $charge->description,
+                'amount' => $charge->amount,
+            ],
+        );
+
+        return $charge;
+    }
+
+    /**
+     * @param  array<int, mixed>  $photos
+     * @param  array<int, string>  $storedPaths
+     */
+    private function storeRentalEventPhotos(
+        RentalEvent $event,
+        array $photos,
+        array &$storedPaths,
+    ): void {
+        foreach ($photos as $photo) {
+            if (! $photo instanceof UploadedFile) {
+                throw ValidationException::withMessages([
+                    'photos' => 'Upload valid inspection photos.',
+                ]);
+            }
+
+            $path = $photo->store('rental-event-photos', 'local');
+
+            if (! is_string($path)) {
+                throw new RuntimeException('Unable to store a rental inspection photo.');
+            }
+
+            $storedPaths[] = $path;
+            $event->photos()->create([
+                'disk' => 'local',
+                'path' => $path,
+            ]);
+        }
+    }
+
     private function refundableDownPaymentMinorUnits(Reservation $reservation): int
     {
         if ($reservation->status !== 'cancelled') {
@@ -1100,14 +1813,8 @@ class ReservationWorkflowService
 
     private function isPaymentChannelConfigured(string $method): bool
     {
-        foreach (config('payment.channels', []) as $channel) {
-            if (
-                ($channel['method'] ?? null) === $method
-                && ($channel['enabled'] ?? false)
-                && filled($channel['account_name'] ?? null)
-                && filled($channel['account_number'] ?? null)
-                && ($method !== 'bank_transfer' || filled($channel['bank_name'] ?? null))
-            ) {
+        foreach ($this->settings->availablePaymentChannels() as $channel) {
+            if ($channel['method'] === $method) {
                 return true;
             }
         }
@@ -1203,7 +1910,7 @@ class ReservationWorkflowService
     private function recordAudit(
         ?User $actor,
         string $action,
-        Reservation|ReservationDocument|Payment|PaymentSubmission $entity,
+        Reservation|ReservationDocument|Payment|PaymentSubmission|RentalEvent|ReservationCharge|DepositDeduction $entity,
         ?array $oldValues,
         ?array $newValues,
     ): void {

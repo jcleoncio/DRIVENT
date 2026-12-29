@@ -1,11 +1,15 @@
 <?php
 
+use App\Http\Controllers\Admin\RentalSettingsController;
+use App\Http\Controllers\Admin\ReportController;
 use App\Http\Controllers\Admin\StaffAccountController;
 use App\Http\Controllers\Admin\VehicleCategoryController;
 use App\Http\Controllers\Customer\ReservationController as CustomerReservationController;
 use App\Http\Controllers\PaymentSubmissionProofController;
 use App\Http\Controllers\PublicVehicleController;
+use App\Http\Controllers\RentalEventPhotoController;
 use App\Http\Controllers\ReservationDocumentController;
+use App\Http\Controllers\Staff\DashboardController as StaffDashboardController;
 use App\Http\Controllers\Staff\ReservationController as StaffReservationController;
 use App\Http\Controllers\VehicleController;
 use Illuminate\Support\Facades\Route;
@@ -25,6 +29,10 @@ Route::middleware('auth')->get(
     'payment-submission-proofs/{paymentSubmission}',
     [PaymentSubmissionProofController::class, 'show'],
 )->name('payment-submission-proofs.show');
+Route::middleware('auth')->get(
+    'rental-event-photos/{rentalEventPhoto}',
+    [RentalEventPhotoController::class, 'show'],
+)->name('rental-event-photos.show');
 
 Route::middleware(['auth', 'verified', 'role:customer'])->group(function () {
     Route::get('my/reservations', [CustomerReservationController::class, 'index'])
@@ -42,7 +50,7 @@ Route::middleware(['auth', 'verified', 'role:customer'])->group(function () {
 });
 
 Route::middleware(['auth', 'role:staff|admin'])->group(function () {
-    Route::inertia('staff/dashboard', 'staff/dashboard')->name('staff.dashboard');
+    Route::get('staff/dashboard', StaffDashboardController::class)->name('staff.dashboard');
 
     Route::prefix('staff/reservations')->name('staff.reservations.')->group(function () {
         Route::get('/', [StaffReservationController::class, 'index'])->name('index');
@@ -53,6 +61,12 @@ Route::middleware(['auth', 'role:staff|admin'])->group(function () {
             ->name('reject');
         Route::post('{reservation}/payments', [StaffReservationController::class, 'storePayment'])
             ->name('payments.store');
+        Route::post('{reservation}/pickup', [StaffReservationController::class, 'recordPickup'])
+            ->name('pickup');
+        Route::post('{reservation}/return', [StaffReservationController::class, 'recordReturn'])
+            ->name('return');
+        Route::post('{reservation}/charge-payments', [StaffReservationController::class, 'storeChargePayment'])
+            ->name('charge-payments.store');
         Route::post('{reservation}/payment-submissions/{paymentSubmission}/approve', [
             StaffReservationController::class,
             'approvePaymentSubmission',
@@ -76,6 +90,13 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
         ->name('admin.staff-accounts.store');
 
     Route::prefix('admin')->name('admin.')->group(function () {
+        Route::get('reports', [ReportController::class, 'index'])
+            ->name('reports.index');
+        Route::get('settings', [RentalSettingsController::class, 'edit'])
+            ->name('settings.edit');
+        Route::put('settings', [RentalSettingsController::class, 'update'])
+            ->name('settings.update');
+
         Route::resource('categories', VehicleCategoryController::class)
             ->except('show');
 
