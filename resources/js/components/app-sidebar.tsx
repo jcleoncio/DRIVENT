@@ -1,5 +1,5 @@
 import { Link, usePage } from '@inertiajs/react';
-import { CarFront, LayoutGrid, ShieldCheck, Tags, Users } from 'lucide-react';
+import { CalendarDays, CarFront, ClipboardList, LayoutGrid, ShieldCheck, Tags, Users } from 'lucide-react';
 import AppLogo from '@/components/app-logo';
 import { NavFooter } from '@/components/nav-footer';
 import { NavMain } from '@/components/nav-main';
@@ -16,6 +16,8 @@ import {
 import { dashboard } from '@/routes';
 import { index as staffAccounts } from '@/routes/admin/staff-accounts';
 import { dashboard as staffDashboard } from '@/routes/staff';
+import { index as customerReservations } from '@/routes/customer/reservations';
+import { index as staffReservations } from '@/routes/staff/reservations';
 import { index as vehiclesIndex } from '@/routes/vehicles';
 import { index as adminVehiclesIndex } from '@/routes/admin/vehicles';
 import { index as categoriesIndex } from '@/routes/admin/categories';
@@ -47,6 +49,24 @@ export function AppSidebar() {
             title: 'Vehicles',
             href: vehiclesIndex(),
             icon: CarFront,
+        });
+        roleNavItems.push({
+            title: 'Reservations',
+            href: staffReservations(),
+            icon: ClipboardList,
+        });
+    }
+
+    if (roles.includes('customer')) {
+        roleNavItems.push({
+            title: 'Browse cars',
+            href: vehiclesIndex(),
+            icon: CarFront,
+        });
+        roleNavItems.push({
+            title: 'My reservations',
+            href: customerReservations(),
+            icon: CalendarDays,
         });
     }
 

@@ -9,6 +9,18 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Reservation extends Model
 {
+    public const STATUSES = [
+        'pending',
+        'awaiting_down_payment',
+        'confirmed',
+        'active',
+        'completed',
+        'rejected',
+        'cancelled',
+        'expired',
+        'no_show',
+    ];
+
     protected $fillable = [
         'customer_id',
         'vehicle_id',
@@ -98,5 +110,20 @@ class Reservation extends Model
     public function rentalEvents(): HasMany
     {
         return $this->hasMany(RentalEvent::class);
+    }
+
+    public function documents(): HasMany
+    {
+        return $this->hasMany(ReservationDocument::class);
+    }
+
+    public function statusHistory(): HasMany
+    {
+        return $this->hasMany(ReservationStatusHistory::class);
+    }
+
+    public function payments(): HasMany
+    {
+        return $this->hasMany(Payment::class);
     }
 }

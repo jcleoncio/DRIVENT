@@ -1,10 +1,13 @@
 <?php
 
 use App\Http\Controllers\Admin\StaffAccountController;
-use App\Http\Controllers\PublicVehicleController;
-use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Admin\VehicleCategoryController;
+use App\Http\Controllers\Customer\ReservationController as CustomerReservationController;
+use App\Http\Controllers\PublicVehicleController;
+use App\Http\Controllers\ReservationDocumentController;
+use App\Http\Controllers\Staff\ReservationController as StaffReservationController;
 use App\Http\Controllers\VehicleController;
+use Illuminate\Support\Facades\Route;
 
 Route::get('/', [PublicVehicleController::class, 'home'])->name('home');
 Route::get('vehicles', [PublicVehicleController::class, 'index'])->name('vehicles.index');
@@ -12,10 +15,40 @@ Route::get('vehicles/{vehicle}', [PublicVehicleController::class, 'show'])->name
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::inertia('dashboard', 'dashboard')->name('dashboard');
+
+    Route::get('reservation-documents/{document}', [ReservationDocumentController::class, 'show'])
+        ->name('reservation-documents.show');
+});
+
+Route::middleware(['auth', 'verified', 'role:customer'])->group(function () {
+    Route::get('my/reservations', [CustomerReservationController::class, 'index'])
+        ->name('customer.reservations.index');
+    Route::get('my/reservations/{reservation}', [CustomerReservationController::class, 'show'])
+        ->name('customer.reservations.show');
+    Route::post('vehicles/{vehicle}/reservations', [CustomerReservationController::class, 'store'])
+        ->name('customer.reservations.store');
+    Route::delete('my/reservations/{reservation}', [CustomerReservationController::class, 'destroy'])
+        ->name('customer.reservations.destroy');
 });
 
 Route::middleware(['auth', 'role:staff|admin'])->group(function () {
     Route::inertia('staff/dashboard', 'staff/dashboard')->name('staff.dashboard');
+
+    Route::prefix('staff/reservations')->name('staff.reservations.')->group(function () {
+        Route::get('/', [StaffReservationController::class, 'index'])->name('index');
+        Route::get('{reservation}', [StaffReservationController::class, 'show'])->name('show');
+        Route::post('{reservation}/approve', [StaffReservationController::class, 'approve'])
+            ->name('approve');
+        Route::post('{reservation}/reject', [StaffReservationController::class, 'reject'])
+            ->name('reject');
+        Route::post('{reservation}/payments', [StaffReservationController::class, 'storePayment'])
+            ->name('payments.store');
+        Route::post('{reservation}/cancel', [StaffReservationController::class, 'cancelByBusiness'])
+            ->name('cancel');
+        Route::patch('{reservation}/documents/{document}', [StaffReservationController::class, 'updateDocument'])
+            ->scopeBindings()
+            ->name('documents.update');
+    });
 });
 
 Route::middleware(['auth', 'role:admin'])->group(function () {

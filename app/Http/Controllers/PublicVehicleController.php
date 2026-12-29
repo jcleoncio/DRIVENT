@@ -95,11 +95,21 @@ class PublicVehicleController extends Controller
             )->exists();
         }
 
+        $user = $request->user();
+        $canBook = $user?->hasRole('customer') ?? false;
+        $customerProfile = $canBook ? $user->customerProfile : null;
+
         return Inertia::render('vehicles/show', [
             'vehicle' => $this->vehicleData($vehicle),
             'filters' => $this->filterValues($filters),
             'availability' => $isAvailable,
-            'canBook' => $request->user() !== null,
+            'isAuthenticated' => $user !== null,
+            'canBook' => $canBook,
+            'profile' => $customerProfile === null ? null : [
+                'phone' => $customerProfile->phone,
+                'date_of_birth' => $customerProfile->date_of_birth?->toDateString(),
+                'address' => $customerProfile->address,
+            ],
         ]);
     }
 
