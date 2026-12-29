@@ -5,7 +5,7 @@ import {
     update,
     updatePhotoOrder,
 } from '@/actions/App/Http/Controllers/VehicleController';
-import { index as vehiclesIndex } from '@/routes/vehicles';
+import { index as vehiclesIndex } from '@/routes/admin/vehicles';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
 import {

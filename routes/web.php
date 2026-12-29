@@ -1,11 +1,14 @@
 <?php
 
 use App\Http\Controllers\Admin\StaffAccountController;
+use App\Http\Controllers\PublicVehicleController;
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Admin\VehicleCategoryController;
 use App\Http\Controllers\VehicleController;
 
-Route::inertia('/', 'welcome')->name('home');
+Route::get('/', [PublicVehicleController::class, 'home'])->name('home');
+Route::get('vehicles', [PublicVehicleController::class, 'index'])->name('vehicles.index');
+Route::get('vehicles/{vehicle}', [PublicVehicleController::class, 'show'])->name('vehicles.show');
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::inertia('dashboard', 'dashboard')->name('dashboard');
@@ -13,8 +16,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
 Route::middleware(['auth', 'role:staff|admin'])->group(function () {
     Route::inertia('staff/dashboard', 'staff/dashboard')->name('staff.dashboard');
-    Route::get('vehicles', [VehicleController::class, 'index'])->name('vehicles.index');
-    Route::get('vehicles/{vehicle}', [VehicleController::class, 'show'])->name('vehicles.show');
 });
 
 Route::middleware(['auth', 'role:admin'])->group(function () {
@@ -27,6 +28,8 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
         Route::resource('categories', VehicleCategoryController::class)
             ->except('show');
 
+        Route::get('vehicles', [VehicleController::class, 'index'])
+            ->name('vehicles.index');
         Route::get('vehicles/create', [VehicleController::class, 'create'])
             ->name('vehicles.create');
         Route::post('vehicles', [VehicleController::class, 'store'])

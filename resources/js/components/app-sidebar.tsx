@@ -17,6 +17,7 @@ import { dashboard } from '@/routes';
 import { index as staffAccounts } from '@/routes/admin/staff-accounts';
 import { dashboard as staffDashboard } from '@/routes/staff';
 import { index as vehiclesIndex } from '@/routes/vehicles';
+import { index as adminVehiclesIndex } from '@/routes/admin/vehicles';
 import { index as categoriesIndex } from '@/routes/admin/categories';
 import type { Auth } from '@/types';
 import type { NavItem } from '@/types';
@@ -50,6 +51,11 @@ export function AppSidebar() {
     }
 
     if (roles.includes('admin')) {
+        roleNavItems.push({
+            title: 'Manage vehicles',
+            href: adminVehiclesIndex(),
+            icon: CarFront,
+        });
         roleNavItems.push({
             title: 'Vehicle categories',
             href: categoriesIndex(),

@@ -36,18 +36,20 @@ test('staff can view the vehicle list and a vehicle detail', function () {
             ->where('vehicle.id', $vehicle->id));
 });
 
-test('customers cannot view vehicles', function () {
+test('customers can browse the public vehicle catalog', function () {
     $customer = User::factory()->create();
     $customer->assignRole('customer');
 
     $this->actingAs($customer)
         ->get(route('vehicles.index'))
-        ->assertForbidden();
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->component('vehicles/index'));
 });
 
-test('guests are redirected from the vehicle list', function () {
+test('guests can browse the public vehicle list', function () {
     $this->get(route('vehicles.index'))
-        ->assertRedirect(route('login'));
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->component('vehicles/index'));
 });
 
 test('staff cannot change vehicles or manage categories', function () {
@@ -57,6 +59,9 @@ test('staff cannot change vehicles or manage categories', function () {
 
     $this->actingAs($staff)
         ->get(route('admin.vehicles.create'))
+        ->assertForbidden();
+
+    $this->get(route('admin.vehicles.index'))
         ->assertForbidden();
 
     $this->delete(route('admin.vehicles.destroy', $vehicle))
@@ -215,28 +220,28 @@ test('admin can reorder and delete photos and soft-delete a vehicle', function (
     $this->assertDatabaseMissing('vehicle_photos', ['id' => $photo->id]);
 
     $this->delete(route('admin.vehicles.destroy', $vehicle))
-        ->assertRedirect(route('vehicles.index'));
+        ->assertRedirect(route('admin.vehicles.index'));
     expect(Vehicle::withTrashed()->findOrFail($vehicle->id)->trashed())->toBeTrue();
 });
 
-test('vehicle list filters by search, category, and status', function () {
-    $staff = User::factory()->create();
-    $staff->assignRole('staff');
+test('admin fleet list filters by search, category, and status', function () {
+    $admin = User::factory()->create();
+    $admin->assignRole('admin');
     $category = createCategoryForTest();
     $target = createVehicleForTest($category);
     $target->update(['status' => 'maintenance']);
 
     createVehicleForTest(createCategoryForTest('Other Category'), 'XYZ-9999');
 
-    $this->actingAs($staff)
-        ->get(route('vehicles.index', [
+    $this->actingAs($admin)
+        ->get(route('admin.vehicles.index', [
             'search' => 'Toyota',
             'category_id' => $category->id,
             'status' => 'maintenance',
         ]))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
-            ->component('vehicles/index')
+            ->component('admin/vehicles/index')
             ->has('vehicles.data', 1)
             ->where('vehicles.data.0.id', $target->id));
 });

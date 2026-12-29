@@ -48,7 +48,7 @@ class VehicleController extends Controller
             ->withQueryString()
             ->through(fn (Vehicle $vehicle): array => $this->vehicleData($vehicle));
 
-        return Inertia::render('vehicles/index', [
+        return Inertia::render('admin/vehicles/index', [
             'vehicles' => $vehicles,
             'categories' => VehicleCategory::query()
                 ->orderBy('name')
@@ -58,19 +58,6 @@ class VehicleController extends Controller
                 'category_id' => $filters['category_id'] ?? '',
                 'status' => $filters['status'] ?? '',
             ],
-            'canManageVehicles' => $request->user()->hasRole('admin'),
-        ]);
-    }
-
-    public function show(Vehicle $vehicle): Response
-    {
-        $vehicle->load([
-            'category:id,name',
-            'photos:id,vehicle_id,path,disk,alt_text,sort_order',
-        ]);
-
-        return Inertia::render('vehicles/show', [
-            'vehicle' => $this->vehicleData($vehicle),
         ]);
     }
 
@@ -136,7 +123,7 @@ class VehicleController extends Controller
     {
         $vehicle->delete();
 
-        return to_route('vehicles.index')
+        return to_route('admin.vehicles.index')
             ->with('success', 'Vehicle removed.');
     }
 
