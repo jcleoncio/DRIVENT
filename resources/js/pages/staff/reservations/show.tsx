@@ -1,8 +1,10 @@
 import { Form, Head, Link } from '@inertiajs/react';
 import {
     approve as approveReservation,
+    approvePaymentSubmission,
     cancelByBusiness as cancelReservationByBusiness,
     index as reservationsIndex,
+    rejectPaymentSubmission,
     reject as rejectReservation,
     storePayment as storeReservationPayment,
     updateDocument as updateReservationDocument,
@@ -70,6 +72,19 @@ type ReservationDetail = {
         notes: string | null;
         paid_at: string;
         recorded_by: string;
+    }[];
+    payment_submissions: {
+        id: number;
+        method: string;
+        amount: string;
+        reference: string;
+        status: string;
+        submitted_at: string;
+        submitted_by: string;
+        reviewed_by: string | null;
+        reviewed_at: string | null;
+        rejection_reason: string | null;
+        proof_url: string;
     }[];
 };
 
@@ -399,6 +414,90 @@ export default function StaffReservationShow({
                                     </div>
                                 ))}
                             </div>
+                        )}
+                    </CardContent>
+                </Card>
+
+                <Card>
+                    <CardHeader><CardTitle>Customer transfer proofs</CardTitle></CardHeader>
+                    <CardContent className="grid gap-4">
+                        {reservation.payment_submissions.length === 0 ? (
+                            <p className="text-sm text-muted-foreground">No customer transfer proofs have been submitted.</p>
+                        ) : (
+                            reservation.payment_submissions.map((submission) => (
+                                <div key={submission.id} className="grid gap-3 rounded-md border p-4">
+                                    <div className="grid gap-1 text-sm">
+                                        <p className="font-medium">
+                                            {submission.method.replaceAll('_', ' ')} · PHP {submission.amount} · {submission.status}
+                                        </p>
+                                        <p>Reference: {submission.reference}</p>
+                                        <p className="text-muted-foreground">
+                                            Submitted by {submission.submitted_by} · {submission.submitted_at}
+                                        </p>
+                                        {submission.reviewed_by && (
+                                            <p className="text-muted-foreground">
+                                                Reviewed by {submission.reviewed_by}
+                                                {submission.reviewed_at ? ` · ${submission.reviewed_at}` : ''}
+                                            </p>
+                                        )}
+                                        {submission.rejection_reason && (
+                                            <p className="text-destructive">{submission.rejection_reason}</p>
+                                        )}
+                                        <a className="w-fit underline" href={submission.proof_url}>Download receipt</a>
+                                    </div>
+
+                                    {submission.status === 'pending' && reservation.status === 'awaiting_down_payment' && (
+                                        <div className="grid gap-3 border-t pt-3">
+                                            <p className="text-sm text-muted-foreground">
+                                                Confirm the transfer in the company's GCash or bank account before approving. An uploaded receipt alone does not prove funds arrived.
+                                            </p>
+                                            <Form
+                                                {...approvePaymentSubmission.form({
+                                                    reservation: reservation.id,
+                                                    paymentSubmission: submission.id,
+                                                })}
+                                            >
+                                                {({ errors, processing }) => (
+                                                    <div className="grid gap-2">
+                                                        <InputError message={errors.payment_submission} />
+                                                        <Button type="submit" disabled={processing}>
+                                                            Verify funds and record down payment
+                                                        </Button>
+                                                    </div>
+                                                )}
+                                            </Form>
+                                            <Form
+                                                {...rejectPaymentSubmission.form({
+                                                    reservation: reservation.id,
+                                                    paymentSubmission: submission.id,
+                                                })}
+                                                className="grid gap-3"
+                                            >
+                                                {({ errors, processing }) => (
+                                                    <>
+                                                        <div className="grid gap-2">
+                                                            <Label htmlFor={`payment-rejection-reason-${submission.id}`}>
+                                                                Rejection reason
+                                                            </Label>
+                                                            <Textarea
+                                                                id={`payment-rejection-reason-${submission.id}`}
+                                                                name="reason"
+                                                                required
+                                                                maxLength={500}
+                                                            />
+                                                            <InputError message={errors.reason} />
+                                                            <InputError message={errors.payment_submission} />
+                                                        </div>
+                                                        <Button type="submit" variant="destructive" disabled={processing}>
+                                                            Reject payment proof
+                                                        </Button>
+                                                    </>
+                                                )}
+                                            </Form>
+                                        </div>
+                                    )}
+                                </div>
+                            ))
                         )}
                     </CardContent>
                 </Card>

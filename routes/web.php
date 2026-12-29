@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\StaffAccountController;
 use App\Http\Controllers\Admin\VehicleCategoryController;
 use App\Http\Controllers\Customer\ReservationController as CustomerReservationController;
+use App\Http\Controllers\PaymentSubmissionProofController;
 use App\Http\Controllers\PublicVehicleController;
 use App\Http\Controllers\ReservationDocumentController;
 use App\Http\Controllers\Staff\ReservationController as StaffReservationController;
@@ -20,6 +21,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('reservation-documents.show');
 });
 
+Route::middleware('auth')->get(
+    'payment-submission-proofs/{paymentSubmission}',
+    [PaymentSubmissionProofController::class, 'show'],
+)->name('payment-submission-proofs.show');
+
 Route::middleware(['auth', 'verified', 'role:customer'])->group(function () {
     Route::get('my/reservations', [CustomerReservationController::class, 'index'])
         ->name('customer.reservations.index');
@@ -29,6 +35,10 @@ Route::middleware(['auth', 'verified', 'role:customer'])->group(function () {
         ->name('customer.reservations.store');
     Route::delete('my/reservations/{reservation}', [CustomerReservationController::class, 'destroy'])
         ->name('customer.reservations.destroy');
+    Route::post('my/reservations/{reservation}/payment-submissions', [
+        CustomerReservationController::class,
+        'storePaymentProof',
+    ])->name('customer.reservations.payment-submissions.store');
 });
 
 Route::middleware(['auth', 'role:staff|admin'])->group(function () {
@@ -43,6 +53,14 @@ Route::middleware(['auth', 'role:staff|admin'])->group(function () {
             ->name('reject');
         Route::post('{reservation}/payments', [StaffReservationController::class, 'storePayment'])
             ->name('payments.store');
+        Route::post('{reservation}/payment-submissions/{paymentSubmission}/approve', [
+            StaffReservationController::class,
+            'approvePaymentSubmission',
+        ])->scopeBindings()->name('payment-submissions.approve');
+        Route::post('{reservation}/payment-submissions/{paymentSubmission}/reject', [
+            StaffReservationController::class,
+            'rejectPaymentSubmission',
+        ])->scopeBindings()->name('payment-submissions.reject');
         Route::post('{reservation}/cancel', [StaffReservationController::class, 'cancelByBusiness'])
             ->name('cancel');
         Route::patch('{reservation}/documents/{document}', [StaffReservationController::class, 'updateDocument'])

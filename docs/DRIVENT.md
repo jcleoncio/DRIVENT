@@ -1,7 +1,7 @@
 # Drivent: Car Rental Management System
 
 ## Overview
-Single-company, **self-drive only** car rental system with a public booking site and an internal management dashboard. It should be reusable by other rental businesses through settings. No multi-tenancy and no payment gateway.
+Single-company, **self-drive only** car rental system with a public booking site and an internal management dashboard. It should be reusable by other rental businesses through settings. No multi-tenancy or payment gateway; transfer payments use customer-submitted proof and staff verification.
 
 ## Stack (already installed)
 Laravel 13, PHP 8.6, React + TypeScript, Inertia, Tailwind CSS, shadcn/ui, Lucide, Recharts, Pest, Spatie Laravel Permission, MariaDB 10.4 (XAMPP).
@@ -27,7 +27,8 @@ Other outcomes: Rejected, Cancelled, Expired, No-show.
 ### Payments
 - Down payment 30%* of the rental fee, due within 24 hours* of approval or before pickup, whichever is first. Otherwise Expired.
 - Balance and security deposit are paid at pickup.
-- Payments are recorded manually by staff (cash, bank transfer, e-wallet).
+- Customers can submit GCash/e-wallet or bank-transfer receipts for the exact down payment using configured company account details. Staff must verify funds actually arrived before recording the payment and confirming the reservation.
+- A proof submitted before the payment deadline keeps the reservation awaiting staff review; if staff rejects it after the deadline, the reservation expires. Cash payments are recorded directly by staff.
 - Deposit is tracked separately from rental fees.
 
 ### Cancellation

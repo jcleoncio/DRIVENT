@@ -6,8 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\CancelReservationByBusinessRequest;
 use App\Http\Requests\RejectReservationRequest;
 use App\Http\Requests\ReviewReservationDocumentRequest;
+use App\Http\Requests\RejectPaymentSubmissionRequest;
 use App\Http\Requests\StoreReservationPaymentRequest;
 use App\Models\Payment;
+use App\Models\PaymentSubmission;
 use App\Models\Reservation;
 use App\Models\ReservationDocument;
 use App\Services\ReservationWorkflowService;
@@ -53,6 +55,8 @@ class ReservationController extends Controller
             'documents.verifiedBy:id,name',
             'statusHistory.changedBy:id,name',
             'payments.recordedBy:id,name',
+            'paymentSubmissions.submittedBy:id,name',
+            'paymentSubmissions.reviewedBy:id,name',
         ]);
 
         return Inertia::render('staff/reservations/show', [
@@ -113,10 +117,26 @@ class ReservationController extends Controller
                     'paid_at' => $payment->paid_at->toDateTimeString(),
                     'recorded_by' => $payment->recordedBy->name,
                 ])->all(),
+                'payment_submissions' => $reservation->paymentSubmissions
+                    ->sortByDesc('submitted_at')
+                    ->map(fn (PaymentSubmission $submission): array => [
+                        'id' => $submission->id,
+                        'method' => $submission->method,
+                        'amount' => $submission->amount,
+                        'reference' => $submission->reference,
+                        'status' => $submission->status,
+                        'submitted_at' => $submission->submitted_at->toDateTimeString(),
+                        'submitted_by' => $submission->submittedBy->name,
+                        'reviewed_by' => $submission->reviewedBy?->name,
+                        'reviewed_at' => $submission->reviewed_at?->toDateTimeString(),
+                        'rejection_reason' => $submission->rejection_reason,
+                        'proof_url' => route('payment-submission-proofs.show', $submission),
+                    ])->values()->all(),
             ],
             'canApprove' => $reservation->status === 'pending',
             'canRecordDownPayment' => $reservation->status === 'awaiting_down_payment'
-                && ($reservation->down_payment_due_at?->isFuture() ?? false),
+                && ($reservation->down_payment_due_at?->isFuture() ?? false)
+                && $reservation->paymentSubmissions->where('status', 'pending')->isEmpty(),
             'downPaymentPaidAmount' => $workflow->downPaymentPaidAmount($reservation),
             'refundableDownPaymentAmount' => $workflow->refundableDownPaymentAmount($reservation),
             'canCancelByBusiness' => in_array(
@@ -162,6 +182,36 @@ class ReservationController extends Controller
 
         return to_route('staff.reservations.show', $reservation)
             ->with('success', $payment->kind === 'refund' ? 'Refund recorded.' : 'Down payment recorded.');
+    }
+
+    public function approvePaymentSubmission(
+        Request $request,
+        Reservation $reservation,
+        PaymentSubmission $paymentSubmission,
+        ReservationWorkflowService $workflow,
+    ): RedirectResponse {
+        abort_unless($paymentSubmission->reservation_id === $reservation->id, 404);
+        $workflow->approvePaymentSubmission($paymentSubmission, $request->user());
+
+        return to_route('staff.reservations.show', $reservation)
+            ->with('success', 'Transfer verified and down payment recorded.');
+    }
+
+    public function rejectPaymentSubmission(
+        RejectPaymentSubmissionRequest $request,
+        Reservation $reservation,
+        PaymentSubmission $paymentSubmission,
+        ReservationWorkflowService $workflow,
+    ): RedirectResponse {
+        abort_unless($paymentSubmission->reservation_id === $reservation->id, 404);
+        $workflow->rejectPaymentSubmission(
+            $paymentSubmission,
+            $request->user(),
+            $request->validated('reason'),
+        );
+
+        return to_route('staff.reservations.show', $reservation)
+            ->with('success', 'Payment proof rejected.');
     }
 
     public function cancelByBusiness(

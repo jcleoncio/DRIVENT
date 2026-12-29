@@ -3,8 +3,10 @@
 namespace App\Http\Controllers\Customer;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\SubmitDownPaymentProofRequest;
 use App\Http\Requests\StoreReservationRequest;
 use App\Models\Payment;
+use App\Models\PaymentSubmission;
 use App\Models\Reservation;
 use App\Models\Vehicle;
 use App\Services\ReservationWorkflowService;
@@ -42,13 +44,22 @@ class ReservationController extends Controller
                 'documents:id,reservation_id,document_type,original_name,mime_type,size_bytes,verification_status,expires_at,rejection_reason',
                 'statusHistory.changedBy:id,name',
                 'payments',
+                'paymentSubmissions',
             ])
             ->findOrFail($reservation);
+
+        $paymentChannels = $this->availablePaymentChannels();
 
         return Inertia::render('reservations/show', [
             'reservation' => $this->reservationData($record, $workflow),
             'canCancel' => in_array($record->status, ['pending', 'awaiting_down_payment'], true)
                 || ($record->status === 'confirmed' && $record->pickup_at->isFuture()),
+            'canSubmitDownPaymentProof' => $record->status === 'awaiting_down_payment'
+                && ($record->down_payment_due_at?->isFuture() ?? false)
+                && $record->payments->where('kind', 'down_payment')->isEmpty()
+                && $record->paymentSubmissions->where('status', 'pending')->isEmpty()
+                && $paymentChannels !== [],
+            'paymentChannels' => $paymentChannels,
         ]);
     }
 
@@ -72,6 +83,21 @@ class ReservationController extends Controller
 
         return to_route('customer.reservations.show', $reservation)
             ->with('success', 'Reservation cancelled.');
+    }
+
+    public function storePaymentProof(
+        SubmitDownPaymentProofRequest $request,
+        Reservation $reservation,
+        ReservationWorkflowService $workflow,
+    ): RedirectResponse {
+        $workflow->submitDownPaymentProof(
+            $reservation,
+            $request->user(),
+            $request->validated(),
+        );
+
+        return to_route('customer.reservations.show', $reservation)
+            ->with('success', 'Payment proof submitted. Staff will verify the transfer before confirming payment.');
     }
 
     /**
@@ -128,6 +154,50 @@ class ReservationController extends Controller
                 'reference' => $payment->reference,
                 'paid_at' => $payment->paid_at->toDateTimeString(),
             ])->all(),
+            'payment_submissions' => $reservation->paymentSubmissions
+                ->sortByDesc('submitted_at')
+                ->map(fn (PaymentSubmission $submission): array => [
+                    'id' => $submission->id,
+                    'method' => $submission->method,
+                    'amount' => $submission->amount,
+                    'reference' => $submission->reference,
+                    'status' => $submission->status,
+                    'submitted_at' => $submission->submitted_at->toDateTimeString(),
+                    'rejection_reason' => $submission->rejection_reason,
+                    'proof_url' => route('payment-submission-proofs.show', $submission),
+                ])->values()->all(),
         ];
+    }
+
+    /**
+     * @return array<int, array{
+     *     method: string,
+     *     label: string,
+     *     account_name: string,
+     *     account_number: string,
+     *     bank_name: ?string,
+     *     qr_image_url: ?string
+     * }>
+     */
+    private function availablePaymentChannels(): array
+    {
+        return collect(config('payment.channels', []))
+            ->filter(fn (array $channel): bool => (bool) ($channel['enabled'] ?? false))
+            ->filter(fn (array $channel): bool => filled($channel['account_name'] ?? null))
+            ->filter(fn (array $channel): bool => filled($channel['account_number'] ?? null))
+            ->filter(fn (array $channel): bool => ($channel['method'] ?? null) !== 'bank_transfer'
+                || filled($channel['bank_name'] ?? null))
+            ->map(fn (array $channel): array => [
+                'method' => (string) $channel['method'],
+                'label' => (string) $channel['label'],
+                'account_name' => (string) $channel['account_name'],
+                'account_number' => (string) $channel['account_number'],
+                'bank_name' => $channel['bank_name'] ?? null,
+                'qr_image_url' => filled($channel['qr_image_url'] ?? null)
+                    ? (string) $channel['qr_image_url']
+                    : null,
+            ])
+            ->values()
+            ->all();
     }
 }

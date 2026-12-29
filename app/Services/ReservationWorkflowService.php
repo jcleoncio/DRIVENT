@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\AuditLog;
 use App\Models\Payment;
+use App\Models\PaymentSubmission;
 use App\Models\Reservation;
 use App\Models\ReservationDocument;
 use App\Models\ReservationStatusHistory;
@@ -219,6 +220,7 @@ class ReservationWorkflowService
                 'cancellation_reason' => $cancellationReason,
             ]);
             $lockedReservation->bookingBlock()->delete();
+            $this->withdrawPendingPaymentSubmissions($lockedReservation, $customer);
 
             $this->recordStatusChange(
                 $lockedReservation,
@@ -271,6 +273,7 @@ class ReservationWorkflowService
                 'cancellation_reason' => $reason,
             ]);
             $lockedReservation->bookingBlock()->delete();
+            $this->withdrawPendingPaymentSubmissions($lockedReservation, $staff);
 
             $this->recordStatusChange($lockedReservation, $fromStatus, 'cancelled', $staff, $reason);
             $this->recordAudit(
@@ -284,6 +287,285 @@ class ReservationWorkflowService
                     'refundable_down_payment_amount' => $this->minorUnitsToDecimal($refundableAmount),
                 ],
             );
+        });
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    public function submitDownPaymentProof(
+        Reservation $reservation,
+        User $customer,
+        array $data,
+    ): PaymentSubmission {
+        $storedPaths = [];
+
+        try {
+            $submission = DB::transaction(function () use (
+                $reservation,
+                $customer,
+                $data,
+                &$storedPaths,
+            ): ?PaymentSubmission {
+                $lockedReservation = Reservation::query()
+                    ->whereKey($reservation->getKey())
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                abort_unless($lockedReservation->customer_id === $customer->id, 403);
+
+                if ($lockedReservation->status !== 'awaiting_down_payment') {
+                    throw ValidationException::withMessages([
+                        'payment' => 'Payment proof can only be submitted for reservations awaiting a down payment.',
+                    ]);
+                }
+
+                if ($lockedReservation->down_payment_due_at === null) {
+                    throw ValidationException::withMessages([
+                        'payment' => 'This reservation has no down-payment deadline.',
+                    ]);
+                }
+
+                if ($lockedReservation->down_payment_due_at->lte(now())) {
+                    $this->expireLockedReservation($lockedReservation);
+
+                    return null;
+                }
+
+                if ($this->paymentTotalMinorUnits($lockedReservation->id, 'down_payment') > 0) {
+                    throw ValidationException::withMessages([
+                        'payment' => 'A down payment has already been recorded.',
+                    ]);
+                }
+
+                if ($lockedReservation->paymentSubmissions()->where('status', 'pending')->exists()) {
+                    throw ValidationException::withMessages([
+                        'payment' => 'A payment proof is already waiting for staff review.',
+                    ]);
+                }
+
+                $method = (string) $data['method'];
+
+                if (! $this->isPaymentChannelConfigured($method)) {
+                    throw ValidationException::withMessages([
+                        'method' => 'This payment method is not currently available.',
+                    ]);
+                }
+
+                $proof = $data['proof'];
+
+                if (! $proof instanceof UploadedFile) {
+                    throw ValidationException::withMessages([
+                        'proof' => 'Upload a payment receipt or transfer confirmation.',
+                    ]);
+                }
+
+                $path = $proof->store('payment-submissions', 'local');
+
+                if (! is_string($path)) {
+                    throw new RuntimeException('Unable to store the submitted payment proof.');
+                }
+
+                $storedPaths[] = $path;
+                $submission = $lockedReservation->paymentSubmissions()->create([
+                    'submitted_by' => $customer->id,
+                    'method' => $method,
+                    'amount' => $lockedReservation->down_payment_amount_snapshot,
+                    'reference' => $data['reference'],
+                    'disk' => 'local',
+                    'path' => $path,
+                    'original_name' => mb_substr($proof->getClientOriginalName(), 0, 255),
+                    'mime_type' => (string) $proof->getMimeType(),
+                    'size_bytes' => (int) $proof->getSize(),
+                    'status' => 'pending',
+                    'submitted_at' => now(),
+                ]);
+
+                $this->recordAudit(
+                    $customer,
+                    'reservation.payment_proof_submitted',
+                    $submission,
+                    null,
+                    [
+                        'reservation_id' => $lockedReservation->id,
+                        'method' => $submission->method,
+                        'amount' => $submission->amount,
+                        'reference' => $submission->reference,
+                        'status' => $submission->status,
+                    ],
+                );
+
+                return $submission;
+            });
+        } catch (Throwable $exception) {
+            if ($storedPaths !== [] && ! Storage::disk('local')->delete($storedPaths)) {
+                throw new RuntimeException(
+                    'The payment submission failed and its uploaded proof could not be removed.',
+                    previous: $exception,
+                );
+            }
+
+            throw $exception;
+        }
+
+        if ($submission === null) {
+            throw ValidationException::withMessages([
+                'payment' => 'The down-payment deadline has passed; the reservation has expired.',
+            ]);
+        }
+
+        return $submission;
+    }
+
+    public function approvePaymentSubmission(PaymentSubmission $submission, User $staff): Payment
+    {
+        return DB::transaction(function () use ($submission, $staff): Payment {
+            $reservation = Reservation::query()
+                ->whereKey($submission->reservation_id)
+                ->lockForUpdate()
+                ->firstOrFail();
+            $lockedSubmission = PaymentSubmission::query()
+                ->whereKey($submission->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($lockedSubmission->reservation_id !== $reservation->id) {
+                abort(404);
+            }
+
+            if ($lockedSubmission->status !== 'pending') {
+                throw ValidationException::withMessages([
+                    'payment_submission' => 'This payment proof has already been reviewed.',
+                ]);
+            }
+
+            if (
+                $reservation->status !== 'awaiting_down_payment'
+                || $reservation->down_payment_due_at === null
+                || $lockedSubmission->submitted_at->gt($reservation->down_payment_due_at)
+            ) {
+                throw ValidationException::withMessages([
+                    'payment_submission' => 'This payment proof is no longer eligible for approval.',
+                ]);
+            }
+
+            $amountCents = $this->decimalToMinorUnits((string) $lockedSubmission->amount);
+            $expectedAmountCents = $this->decimalToMinorUnits(
+                (string) $reservation->down_payment_amount_snapshot,
+            );
+
+            if (
+                $amountCents !== $expectedAmountCents
+                || $this->paymentTotalMinorUnits($reservation->id, 'down_payment') > 0
+            ) {
+                throw ValidationException::withMessages([
+                    'payment_submission' => 'The submitted amount does not match the unpaid down payment.',
+                ]);
+            }
+
+            $payment = $reservation->payments()->create([
+                'recorded_by' => $staff->id,
+                'kind' => 'down_payment',
+                'method' => $lockedSubmission->method,
+                'amount' => $this->minorUnitsToDecimal($amountCents),
+                'reference' => $lockedSubmission->reference,
+                'notes' => 'Customer-submitted transfer proof verified by staff.',
+                'paid_at' => now(),
+            ]);
+
+            $fromStatus = $reservation->status;
+            $reservation->update([
+                'status' => 'confirmed',
+                'acted_by' => $staff->id,
+            ]);
+            $this->recordStatusChange(
+                $reservation,
+                $fromStatus,
+                'confirmed',
+                $staff,
+                'Staff verified the customer-submitted down-payment proof.',
+            );
+
+            $lockedSubmission->update([
+                'status' => 'approved',
+                'reviewed_by' => $staff->id,
+                'payment_id' => $payment->id,
+                'reviewed_at' => now(),
+            ]);
+
+            $this->recordAudit(
+                $staff,
+                'reservation.payment_recorded',
+                $payment,
+                null,
+                [
+                    'reservation_id' => $reservation->id,
+                    'kind' => $payment->kind,
+                    'method' => $payment->method,
+                    'amount' => $payment->amount,
+                    'reference' => $payment->reference,
+                    'status' => $reservation->status,
+                ],
+            );
+            $this->recordAudit(
+                $staff,
+                'reservation.payment_proof_approved',
+                $lockedSubmission,
+                ['status' => 'pending'],
+                ['status' => 'approved', 'payment_id' => $payment->id],
+            );
+
+            return $payment;
+        });
+    }
+
+    public function rejectPaymentSubmission(
+        PaymentSubmission $submission,
+        User $staff,
+        string $reason,
+    ): void {
+        DB::transaction(function () use ($submission, $staff, $reason): void {
+            $reservation = Reservation::query()
+                ->whereKey($submission->reservation_id)
+                ->lockForUpdate()
+                ->firstOrFail();
+            $lockedSubmission = PaymentSubmission::query()
+                ->whereKey($submission->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($lockedSubmission->reservation_id !== $reservation->id) {
+                abort(404);
+            }
+
+            if ($lockedSubmission->status !== 'pending') {
+                throw ValidationException::withMessages([
+                    'payment_submission' => 'This payment proof has already been reviewed.',
+                ]);
+            }
+
+            $lockedSubmission->update([
+                'status' => 'rejected',
+                'reviewed_by' => $staff->id,
+                'reviewed_at' => now(),
+                'rejection_reason' => $reason,
+            ]);
+            $this->recordAudit(
+                $staff,
+                'reservation.payment_proof_rejected',
+                $lockedSubmission,
+                ['status' => 'pending'],
+                ['status' => 'rejected', 'reason' => $reason],
+            );
+
+            if (
+                $reservation->status === 'awaiting_down_payment'
+                && $reservation->down_payment_due_at !== null
+                && $reservation->down_payment_due_at->lte(now())
+                && ! $reservation->paymentSubmissions()->where('status', 'pending')->exists()
+            ) {
+                $this->expireLockedReservation($reservation);
+            }
         });
     }
 
@@ -310,6 +592,12 @@ class ReservationWorkflowService
                 if ($lockedReservation->down_payment_due_at === null) {
                     throw ValidationException::withMessages([
                         'payment' => 'This reservation has no down-payment deadline.',
+                    ]);
+                }
+
+                if ($lockedReservation->paymentSubmissions()->where('status', 'pending')->exists()) {
+                    throw ValidationException::withMessages([
+                        'payment' => 'A submitted payment proof is awaiting review. Review it before recording another down payment.',
                     ]);
                 }
 
@@ -445,6 +733,10 @@ class ReservationWorkflowService
                     $reservation->status !== 'awaiting_down_payment'
                     || $reservation->down_payment_due_at === null
                     || $reservation->down_payment_due_at->gt(now())
+                    || $reservation->paymentSubmissions()
+                        ->where('status', 'pending')
+                        ->where('submitted_at', '<=', $reservation->down_payment_due_at)
+                        ->exists()
                 ) {
                     return false;
                 }
@@ -806,6 +1098,47 @@ class ReservationWorkflowService
         );
     }
 
+    private function isPaymentChannelConfigured(string $method): bool
+    {
+        foreach (config('payment.channels', []) as $channel) {
+            if (
+                ($channel['method'] ?? null) === $method
+                && ($channel['enabled'] ?? false)
+                && filled($channel['account_name'] ?? null)
+                && filled($channel['account_number'] ?? null)
+                && ($method !== 'bank_transfer' || filled($channel['bank_name'] ?? null))
+            ) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function withdrawPendingPaymentSubmissions(Reservation $reservation, User $actor): void
+    {
+        $pendingSubmissions = $reservation->paymentSubmissions()
+            ->where('status', 'pending')
+            ->lockForUpdate()
+            ->get();
+
+        foreach ($pendingSubmissions as $submission) {
+            $submission->update([
+                'status' => 'withdrawn',
+                'reviewed_by' => null,
+                'reviewed_at' => now(),
+                'rejection_reason' => 'The reservation was cancelled before payment proof review.',
+            ]);
+            $this->recordAudit(
+                $actor,
+                'reservation.payment_proof_withdrawn',
+                $submission,
+                ['status' => 'pending'],
+                ['status' => 'withdrawn'],
+            );
+        }
+    }
+
     private function percentageOfMinorUnits(int $amount, int $percentageBasisPoints): int
     {
         $wholeAmount = intdiv($amount, 10000);
@@ -870,7 +1203,7 @@ class ReservationWorkflowService
     private function recordAudit(
         ?User $actor,
         string $action,
-        Reservation|ReservationDocument|Payment $entity,
+        Reservation|ReservationDocument|Payment|PaymentSubmission $entity,
         ?array $oldValues,
         ?array $newValues,
     ): void {

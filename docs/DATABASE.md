@@ -28,6 +28,8 @@ erDiagram
     USERS ||--o{ PASSKEYS : has
     USERS ||--o{ RESERVATIONS : books
     USERS ||--o{ RESERVATION_DOCUMENTS : uploads
+    USERS ||--o{ PAYMENT_SUBMISSIONS : submits
+    USERS ||--o{ PAYMENT_SUBMISSIONS : reviews
     USERS ||--o{ AUDIT_LOGS : acts
 
     VEHICLE_CATEGORIES ||--o{ VEHICLES : groups
@@ -39,6 +41,8 @@ erDiagram
     RESERVATIONS ||--o{ RESERVATION_STATUS_HISTORY : has
     RESERVATIONS ||--o{ VEHICLE_BOOKING_BLOCKS : owns
     RESERVATIONS ||--o{ PAYMENTS : has
+    RESERVATIONS ||--o{ PAYMENT_SUBMISSIONS : receives
+    PAYMENTS ||--o| PAYMENT_SUBMISSIONS : verified_from
     RESERVATIONS ||--o{ RESERVATION_CHARGES : has
     RESERVATIONS ||--o{ DEPOSIT_DEDUCTIONS : has
     RESERVATIONS ||--o{ RENTAL_EVENTS : has
@@ -258,6 +262,31 @@ Indexes:
 Security deposits remain separately tracked by `kind = security_deposit` and `kind = deposit_refund`; they are not rental revenue.
 
 A forfeited down payment is simply one that is not refunded. It is already counted under `down_payment`, so it gets no extra row. `down_payment`, `balance`, `charge_payment`, and `deposit_deductions` add to rental revenue; `refund` subtracts from it.
+
+### `payment_submissions`
+
+| Column | Type | Null | Foreign key / index |
+|---|---|---:|---|
+| `id` | BIGINT UNSIGNED | No | PK |
+| `reservation_id` | BIGINT UNSIGNED | No | FK to `reservations.id`; restrict delete; composite `(reservation_id, status, submitted_at)` |
+| `submitted_by` | BIGINT UNSIGNED | No | FK to `users.id`; restrict delete |
+| `reviewed_by` | BIGINT UNSIGNED | Yes | FK to `users.id`; restrict delete |
+| `payment_id` | BIGINT UNSIGNED | Yes | Unique FK to `payments.id`; restrict delete; set only when staff approves |
+| `method` | ENUM('bank_transfer','e_wallet') | No | Transfer channel used; GCash is recorded as `e_wallet` |
+| `amount` | DECIMAL(12,2) | No | Server-copied down-payment snapshot; customer cannot set amount |
+| `reference` | VARCHAR(100) | No | Customer-provided transfer reference |
+| `disk` | VARCHAR(32) | No | Private storage disk, currently `local` |
+| `path` | VARCHAR(500) | No | Private receipt path; never expose publicly |
+| `original_name` | VARCHAR(255) | No | - |
+| `mime_type` | VARCHAR(100) | No | - |
+| `size_bytes` | BIGINT UNSIGNED | No | JPG, PNG or PDF up to 5 MB |
+| `status` | ENUM('pending','approved','rejected','withdrawn') | No; default `pending` | Composite `(reservation_id, status, submitted_at)` |
+| `submitted_at` | DATETIME(0) | No | Composite `(status, submitted_at)` |
+| `reviewed_at` | DATETIME(0) | Yes | - |
+| `rejection_reason` | VARCHAR(500) | Yes | - |
+| `created_at`, `updated_at` | DATETIME(0) | Yes | - |
+
+Store proof files on the private disk and serve them only to the reservation owner, staff, or admin through an authorized download route. A customer submission does not create a `payments` ledger row or confirm the reservation. Staff verify the transfer arrived, then approve the submission; approval creates the ledger row and confirms the reservation in one transaction. A timely pending proof keeps the awaiting reservation blocked until review. Rejection after its payment deadline expires the reservation and removes its booking block. Company GCash/bank account details and optional QR image URLs are deployment configuration until the settings module provides a management screen.
 
 ### `deposit_deductions`
 

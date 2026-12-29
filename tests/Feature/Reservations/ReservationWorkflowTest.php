@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Payment;
+use App\Models\PaymentSubmission;
 use App\Models\Reservation;
 use App\Models\User;
 use App\Models\Vehicle;
@@ -386,6 +387,200 @@ test('customers cannot record payments', function () {
             'amount' => '450.00',
         ])
         ->assertForbidden();
+});
+
+test('customers can submit a private transfer receipt without confirming the payment', function () {
+    $this->travelTo('2030-04-10 08:00:00');
+    Storage::fake('local');
+    enableCustomerTransferChannels();
+    $customer = createReservationUser('customer');
+    $reservation = createAwaitingPaymentReservation(
+        createReservationVehicle(),
+        $customer,
+        '2030-04-10 09:00:00',
+    );
+
+    $this->actingAs($customer)
+        ->post(
+            route('customer.reservations.payment-submissions.store', $reservation),
+            paymentProofPayload(['amount' => '1.00']),
+        )
+        ->assertRedirect(route('customer.reservations.show', $reservation));
+
+    $submission = PaymentSubmission::query()->firstOrFail();
+    expect($submission->status)->toBe('pending')
+        ->and($submission->method)->toBe('e_wallet')
+        ->and($submission->amount)->toBe('450.00')
+        ->and($submission->disk)->toBe('local');
+
+    expect($reservation->fresh()->status)->toBe('awaiting_down_payment');
+    $this->assertDatabaseCount('payments', 0);
+    $this->assertDatabaseHas('vehicle_booking_blocks', ['reservation_id' => $reservation->id]);
+    Storage::disk('local')->assertExists($submission->path);
+});
+
+test('only the reservation owner and staff can download submitted payment proof', function () {
+    $this->travelTo('2030-04-10 08:00:00');
+    Storage::fake('local');
+    enableCustomerTransferChannels();
+    $customer = createReservationUser('customer');
+    $otherCustomer = createReservationUser('customer');
+    $staff = createReservationUser('staff');
+    $staff->forceFill(['email_verified_at' => null])->save();
+    $reservation = createAwaitingPaymentReservation(createReservationVehicle(), $customer);
+    $submission = submitPaymentProofForTest($this, $customer, $reservation);
+
+    $this->actingAs($otherCustomer)
+        ->get(route('payment-submission-proofs.show', $submission))
+        ->assertForbidden();
+
+    $this->actingAs($customer)
+        ->get(route('payment-submission-proofs.show', $submission))
+        ->assertOk();
+
+    $this->actingAs($staff)
+        ->get(route('payment-submission-proofs.show', $submission))
+        ->assertOk();
+});
+
+test('customers cannot submit proof for another customers reservation', function () {
+    $this->travelTo('2030-04-10 08:00:00');
+    Storage::fake('local');
+    enableCustomerTransferChannels();
+    $customer = createReservationUser('customer');
+    $otherCustomer = createReservationUser('customer');
+    $reservation = createAwaitingPaymentReservation(createReservationVehicle(), $otherCustomer);
+
+    $this->actingAs($customer)
+        ->post(route('customer.reservations.payment-submissions.store', $reservation), paymentProofPayload())
+        ->assertForbidden();
+
+    $this->assertDatabaseCount('payment_submissions', 0);
+    Storage::disk('local')->assertDirectoryEmpty('payment-submissions');
+});
+
+test('customers cannot approve submitted payment proof', function () {
+    $this->travelTo('2030-04-10 08:00:00');
+    Storage::fake('local');
+    enableCustomerTransferChannels();
+    $customer = createReservationUser('customer');
+    $reservation = createAwaitingPaymentReservation(createReservationVehicle(), $customer);
+    $submission = submitPaymentProofForTest($this, $customer, $reservation);
+
+    $this->actingAs($customer)
+        ->post(route('staff.reservations.payment-submissions.approve', [$reservation, $submission]))
+        ->assertForbidden();
+
+    expect($submission->fresh()->status)->toBe('pending');
+    expect($reservation->fresh()->status)->toBe('awaiting_down_payment');
+    $this->assertDatabaseCount('payments', 0);
+});
+
+test('staff approval of timely proof records payment and confirms after the due time', function () {
+    $this->travelTo('2030-04-10 08:00:00');
+    Storage::fake('local');
+    enableCustomerTransferChannels();
+    $customer = createReservationUser('customer');
+    $staff = createReservationUser('staff');
+    $reservation = createAwaitingPaymentReservation(
+        createReservationVehicle(),
+        $customer,
+        '2030-04-10 08:01:00',
+    );
+    $submission = submitPaymentProofForTest($this, $customer, $reservation);
+
+    $this->travelTo('2030-04-10 08:02:00');
+    expect(app(ReservationWorkflowService::class)->expireUnpaidApprovals())->toBe(0);
+    expect($reservation->fresh()->status)->toBe('awaiting_down_payment');
+
+    $this->actingAs($staff)
+        ->post(route('staff.reservations.payment-submissions.approve', [$reservation, $submission]))
+        ->assertRedirect(route('staff.reservations.show', $reservation));
+
+    $payment = Payment::query()->firstOrFail();
+    expect($reservation->fresh()->status)->toBe('confirmed')
+        ->and($payment->recorded_by)->toBe($staff->id)
+        ->and($payment->method)->toBe('e_wallet')
+        ->and($payment->amount)->toBe('450.00');
+    expect($submission->fresh()->status)->toBe('approved')
+        ->and($submission->fresh()->payment_id)->toBe($payment->id);
+
+    $this->assertDatabaseHas('vehicle_booking_blocks', ['reservation_id' => $reservation->id]);
+    $this->assertDatabaseHas('audit_logs', [
+        'actor_id' => $staff->id,
+        'action' => 'reservation.payment_proof_approved',
+        'entity_type' => 'PaymentSubmission',
+        'entity_id' => $submission->id,
+    ]);
+});
+
+test('staff rejection after the deadline expires the reservation and releases its block', function () {
+    $this->travelTo('2030-04-10 08:00:00');
+    Storage::fake('local');
+    enableCustomerTransferChannels();
+    $customer = createReservationUser('customer');
+    $staff = createReservationUser('staff');
+    $reservation = createAwaitingPaymentReservation(
+        createReservationVehicle(),
+        $customer,
+        '2030-04-10 08:01:00',
+    );
+    $submission = submitPaymentProofForTest($this, $customer, $reservation);
+
+    $this->travelTo('2030-04-10 08:02:00');
+    $this->actingAs($staff)
+        ->post(route('staff.reservations.payment-submissions.reject', [$reservation, $submission]), [
+            'reason' => 'The transfer could not be found in the company account.',
+        ])
+        ->assertRedirect(route('staff.reservations.show', $reservation));
+
+    expect($submission->fresh()->status)->toBe('rejected');
+    expect($reservation->fresh()->status)->toBe('expired');
+    $this->assertDatabaseCount('payments', 0);
+    $this->assertDatabaseMissing('vehicle_booking_blocks', ['reservation_id' => $reservation->id]);
+    $this->assertDatabaseHas('audit_logs', [
+        'actor_id' => $staff->id,
+        'action' => 'reservation.payment_proof_rejected',
+        'entity_id' => $submission->id,
+    ]);
+});
+
+test('customers cannot submit a transfer proof with an unsupported file type', function () {
+    $this->travelTo('2030-04-10 08:00:00');
+    Storage::fake('local');
+    enableCustomerTransferChannels();
+    $customer = createReservationUser('customer');
+    $reservation = createAwaitingPaymentReservation(createReservationVehicle(), $customer);
+
+    $this->actingAs($customer)
+        ->from(route('customer.reservations.show', $reservation))
+        ->post(route('customer.reservations.payment-submissions.store', $reservation), paymentProofPayload([
+            'proof' => UploadedFile::fake()->create('receipt.txt', 10, 'text/plain'),
+        ]))
+        ->assertRedirect(route('customer.reservations.show', $reservation))
+        ->assertSessionHasErrors('proof');
+
+    $this->assertDatabaseCount('payment_submissions', 0);
+    Storage::disk('local')->assertDirectoryEmpty('payment-submissions');
+});
+
+test('customers cannot submit a transfer proof larger than five megabytes', function () {
+    $this->travelTo('2030-04-10 08:00:00');
+    Storage::fake('local');
+    enableCustomerTransferChannels();
+    $customer = createReservationUser('customer');
+    $reservation = createAwaitingPaymentReservation(createReservationVehicle(), $customer);
+
+    $this->actingAs($customer)
+        ->from(route('customer.reservations.show', $reservation))
+        ->post(route('customer.reservations.payment-submissions.store', $reservation), paymentProofPayload([
+            'proof' => UploadedFile::fake()->image('receipt.png')->size(5121),
+        ]))
+        ->assertRedirect(route('customer.reservations.show', $reservation))
+        ->assertSessionHasErrors('proof');
+
+    $this->assertDatabaseCount('payment_submissions', 0);
+    Storage::disk('local')->assertDirectoryEmpty('payment-submissions');
 });
 
 test('unpaid approvals expire at their deadline and release the booking block', function () {
@@ -820,6 +1015,42 @@ function createAwaitingPaymentReservation(
     ]);
 
     return $reservation;
+}
+
+/**
+ * @return array<string, mixed>
+ */
+function paymentProofPayload(array $overrides = []): array
+{
+    return array_replace([
+        'method' => 'e_wallet',
+        'reference' => 'GC-TRANSFER-1001',
+        'proof' => UploadedFile::fake()->image('gcash-receipt.png'),
+    ], $overrides);
+}
+
+function enableCustomerTransferChannels(): void
+{
+    config([
+        'payment.channels.gcash.enabled' => true,
+        'payment.channels.gcash.account_name' => 'Drivent Rentals',
+        'payment.channels.gcash.account_number' => '09170000000',
+    ]);
+}
+
+function submitPaymentProofForTest(
+    LaravelTestCase $test,
+    User $customer,
+    Reservation $reservation,
+): PaymentSubmission {
+    $test->actingAs($customer)
+        ->post(
+            route('customer.reservations.payment-submissions.store', $reservation),
+            paymentProofPayload(),
+        )
+        ->assertRedirect();
+
+    return $reservation->paymentSubmissions()->latest('id')->firstOrFail();
 }
 
 function verifyReservationDocuments(

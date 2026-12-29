@@ -1,8 +1,14 @@
 import { Form, Head, Link } from '@inertiajs/react';
-import { index as reservationsIndex, destroy as cancelReservation } from '@/actions/App/Http/Controllers/Customer/ReservationController';
+import {
+    destroy as cancelReservation,
+    index as reservationsIndex,
+    storePaymentProof as submitPaymentProof,
+} from '@/actions/App/Http/Controllers/Customer/ReservationController';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 
 type ReservationDetail = {
     id: number;
@@ -48,14 +54,37 @@ type ReservationDetail = {
         reference: string | null;
         paid_at: string;
     }[];
+    payment_submissions: {
+        id: number;
+        method: string;
+        amount: string;
+        reference: string;
+        status: string;
+        submitted_at: string;
+        rejection_reason: string | null;
+        proof_url: string;
+    }[];
+};
+
+type PaymentChannel = {
+    method: string;
+    label: string;
+    account_name: string;
+    account_number: string;
+    bank_name: string | null;
+    qr_image_url: string | null;
 };
 
 export default function ReservationShow({
     reservation,
     canCancel,
+    canSubmitDownPaymentProof,
+    paymentChannels,
 }: {
     reservation: ReservationDetail;
     canCancel: boolean;
+    canSubmitDownPaymentProof: boolean;
+    paymentChannels: PaymentChannel[];
 }) {
     return (
         <>
@@ -93,7 +122,7 @@ export default function ReservationShow({
                             )}
                             {reservation.status === 'awaiting_down_payment' && (
                                 <p className="text-sm text-muted-foreground">
-                                    Payments are recorded manually by staff. Contact staff after paying by cash, bank transfer, or e-wallet.
+                                    Transfer the down payment using the instructions below. Staff will verify the funds before confirming your reservation.
                                 </p>
                             )}
                             {Number(reservation.refundable_down_payment_amount) > 0 && (
@@ -101,6 +130,118 @@ export default function ReservationShow({
                             )}
                         </CardContent>
                     </Card>
+
+                    {reservation.status === 'awaiting_down_payment' && (
+                        <Card>
+                            <CardHeader><CardTitle>Down-payment transfer</CardTitle></CardHeader>
+                            <CardContent className="grid gap-5">
+                                <p className="text-sm">
+                                    Amount due: <span className="font-semibold">PHP {reservation.down_payment_amount_snapshot}</span>
+                                    {reservation.down_payment_due_at ? ` · Due ${reservation.down_payment_due_at}` : ''}
+                                </p>
+                                {paymentChannels.length > 0 ? (
+                                    <div className="grid gap-4 md:grid-cols-2">
+                                        {paymentChannels.map((channel) => (
+                                            <div key={channel.method} className="grid gap-2 rounded-md border p-4 text-sm">
+                                                <h2 className="font-semibold">{channel.label}</h2>
+                                                {channel.bank_name && <p>{channel.bank_name}</p>}
+                                                <p>Account name: {channel.account_name}</p>
+                                                <p>Account number: {channel.account_number}</p>
+                                                {channel.qr_image_url && (
+                                                    <img
+                                                        src={channel.qr_image_url}
+                                                        alt={`${channel.label} payment QR code`}
+                                                        className="h-48 w-48 rounded-md border object-contain"
+                                                    />
+                                                )}
+                                            </div>
+                                        ))}
+                                    </div>
+                                ) : (
+                                    <p className="text-sm text-muted-foreground">
+                                        Transfer payment instructions are not configured yet. Contact staff to arrange your down payment.
+                                    </p>
+                                )}
+
+                                {canSubmitDownPaymentProof && (
+                                    <Form
+                                        {...submitPaymentProof.form({ reservation: reservation.id })}
+                                        className="grid gap-4 rounded-md border p-4"
+                                    >
+                                        {({ errors, processing }) => (
+                                            <>
+                                                <h2 className="font-semibold">Submit transfer receipt</h2>
+                                                <p className="text-sm text-muted-foreground">
+                                                    Upload a receipt or transfer confirmation. This does not confirm payment; staff must verify that the funds arrived.
+                                                </p>
+                                                <div className="grid gap-2">
+                                                    <Label htmlFor="payment-method">Payment method</Label>
+                                                    <select
+                                                        id="payment-method"
+                                                        name="method"
+                                                        required
+                                                        className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                                                    >
+                                                        {paymentChannels.map((channel) => (
+                                                            <option key={channel.method} value={channel.method}>
+                                                                {channel.label}
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                    <InputError message={errors.method} />
+                                                </div>
+                                                <div className="grid gap-2">
+                                                    <Label htmlFor="payment-reference">Transaction/reference number</Label>
+                                                    <Input
+                                                        id="payment-reference"
+                                                        name="reference"
+                                                        maxLength={100}
+                                                        required
+                                                    />
+                                                    <InputError message={errors.reference} />
+                                                </div>
+                                                <div className="grid gap-2">
+                                                    <Label htmlFor="payment-proof">Receipt (JPG, PNG or PDF; max 5 MB)</Label>
+                                                    <Input
+                                                        id="payment-proof"
+                                                        name="proof"
+                                                        type="file"
+                                                        accept=".jpg,.jpeg,.png,.pdf"
+                                                        required
+                                                    />
+                                                    <InputError message={errors.proof} />
+                                                </div>
+                                                <InputError message={errors.payment} />
+                                                <Button type="submit" disabled={processing}>
+                                                    {processing ? 'Submitting...' : 'Submit payment proof'}
+                                                </Button>
+                                            </>
+                                        )}
+                                    </Form>
+                                )}
+
+                                {reservation.payment_submissions.length > 0 && (
+                                    <div className="grid gap-3">
+                                        <h2 className="font-semibold">Submitted payment proofs</h2>
+                                        {reservation.payment_submissions.map((submission) => (
+                                            <div key={submission.id} className="grid gap-1 rounded-md border p-3 text-sm">
+                                                <p className="font-medium">
+                                                    {submission.method.replaceAll('_', ' ')} · PHP {submission.amount} · {submission.status}
+                                                </p>
+                                                <p className="text-muted-foreground">
+                                                    Reference: {submission.reference} · Submitted {submission.submitted_at}
+                                                </p>
+                                                {submission.rejection_reason && (
+                                                    <p className="text-destructive">{submission.rejection_reason}</p>
+                                                )}
+                                                <a className="w-fit underline" href={submission.proof_url}>Download submitted receipt</a>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </CardContent>
+                        </Card>
+                    )}
 
                     <Card>
                         <CardHeader><CardTitle>Uploaded documents</CardTitle></CardHeader>
