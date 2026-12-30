@@ -1,9 +1,8 @@
 <?php
 
+use App\Models\User;
 use App\Models\Vehicle;
 use App\Models\VehicleCategory;
-use App\Models\VehiclePhoto;
-use App\Models\User;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;

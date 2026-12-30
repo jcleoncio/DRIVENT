@@ -190,8 +190,8 @@ test('admin reports calculate scheduled utilization and export the selected peri
         ->assertDownload('drivent-report-2030-04-20-to-2030-04-20.csv');
 
     expect($download->streamedContent())
-        ->toContain('Fleet utilization percent,62.50')
-        ->toContain('Fleet capacity hours,24.00');
+        ->toContain('"Fleet utilization percent",62.50')
+        ->toContain('"Fleet capacity hours",24.00');
 });
 
 function createReportReservation(Vehicle $vehicle, User $customer, string $status): Reservation
