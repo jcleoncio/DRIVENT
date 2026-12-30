@@ -7,16 +7,21 @@ use App\Models\Reservation;
 use App\Models\User;
 use App\Services\RentalReportService;
 use Carbon\CarbonImmutable;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class DashboardController extends Controller
 {
-    public function __invoke(Request $request, RentalReportService $reports): Response
+    public function __invoke(Request $request, RentalReportService $reports): Response|RedirectResponse
     {
         $user = $request->user();
         $isAdmin = $user !== null && $user->hasRole('admin');
+
+        if ($user !== null && ! $isAdmin && $user->hasRole('staff')) {
+            return to_route('staff.dashboard');
+        }
 
         if (! $isAdmin) {
             return Inertia::render('dashboard', [

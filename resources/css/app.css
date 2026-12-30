@@ -138,8 +138,23 @@
     }
 
     body {
-        @apply bg-background text-foreground;
+        @apply bg-background text-foreground antialiased;
+        background-image:
+            radial-gradient(at 15% 10%, oklch(0.94 0 0 / 0.7) 0px, transparent 50%),
+            radial-gradient(at 85% 90%, oklch(0.92 0 0 / 0.6) 0px, transparent 50%);
+        background-attachment: fixed;
     }
+
+    .dark body {
+        background-image:
+            radial-gradient(at 15% 10%, oklch(0.22 0 0 / 0.55) 0px, transparent 50%),
+            radial-gradient(at 85% 90%, oklch(0.19 0 0 / 0.45) 0px, transparent 50%);
+        background-attachment: fixed;
+    }
+}
+
+.liquid-glass {
+    @apply border border-black/8 bg-white/70 shadow-[0_8px_32px_rgb(0,0,0,0.05),inset_0_1px_0_0_rgba(255,255,255,0.85)] backdrop-blur-xl backdrop-saturate-150 dark:border-white/12 dark:bg-neutral-900/65 dark:shadow-[0_8px_32px_rgb(0,0,0,0.45),inset_0_1px_0_0_rgba(255,255,255,0.1)];
 }
 
 @media print {

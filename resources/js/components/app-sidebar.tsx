@@ -44,13 +44,18 @@ export function AppSidebar() {
     const isStaffOrAdmin = roles.includes('staff') || roles.includes('admin');
     const isCustomer = roles.includes('customer');
     const isAdmin = roles.includes('admin');
+    const isStaffOnly = roles.includes('staff') && !isAdmin;
 
     const overviewItems: NavItem[] = [
-        {
-            title: 'Dashboard',
-            href: dashboard(),
-            icon: LayoutGrid,
-        },
+        ...(!isStaffOnly
+            ? [
+                  {
+                      title: 'Dashboard',
+                      href: dashboard(),
+                      icon: LayoutGrid,
+                  },
+              ]
+            : []),
         {
             title: 'Public catalog',
             href: vehiclesIndex(),
@@ -100,7 +105,7 @@ export function AppSidebar() {
                   icon: Tags,
               },
               {
-                  title: 'Staff accounts',
+                  title: 'User accounts',
                   href: staffAccounts(),
                   icon: Users,
               },
@@ -123,7 +128,12 @@ export function AppSidebar() {
                 <SidebarMenu>
                     <SidebarMenuItem>
                         <SidebarMenuButton size="lg" asChild>
-                            <Link href={dashboard()} prefetch>
+                            <Link
+                                href={
+                                    isStaffOnly ? staffDashboard() : dashboard()
+                                }
+                                prefetch
+                            >
                                 <AppLogo />
                             </Link>
                         </SidebarMenuButton>

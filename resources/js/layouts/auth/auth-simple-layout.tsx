@@ -9,8 +9,8 @@ export default function AuthSimpleLayout({
     description,
 }: AuthLayoutProps) {
     return (
-        <div className="flex min-h-svh items-center justify-center bg-muted/40 p-4 sm:p-6 md:p-10">
-            <div className="grid w-full max-w-4xl overflow-hidden rounded-2xl border bg-card shadow-lg lg:grid-cols-2">
+        <div className="flex min-h-svh items-center justify-center p-4 sm:p-6 md:p-10">
+            <div className="grid w-full max-w-4xl overflow-hidden rounded-2xl border border-black/10 bg-card/75 shadow-[0_24px_60px_rgb(0,0,0,0.1),inset_0_1px_0_0_rgba(255,255,255,0.85)] backdrop-blur-2xl backdrop-saturate-150 lg:grid-cols-2 dark:border-white/15 dark:bg-neutral-900/70 dark:shadow-[0_24px_60px_rgb(0,0,0,0.55),inset_0_1px_0_0_rgba(255,255,255,0.1)]">
                 {/* Left column: video background with Drivent title & slogan */}
                 <div className="relative flex min-h-56 flex-col justify-between overflow-hidden bg-black p-6 text-white sm:p-8 lg:min-h-[580px]">
                     <video

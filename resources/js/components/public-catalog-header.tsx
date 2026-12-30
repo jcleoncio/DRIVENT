@@ -16,7 +16,7 @@ export default function PublicCatalogHeader({
     }
 
     return (
-        <header className="sticky top-0 z-30 border-b bg-background/85 backdrop-blur-md">
+        <header className="sticky top-0 z-30 border-b border-black/8 bg-background/70 backdrop-blur-xl backdrop-saturate-150 dark:border-white/10">
             <nav className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
                 <Link href={home()} className="flex items-center gap-2.5">
                     <AppLogoIcon className="size-8" />

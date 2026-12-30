@@ -99,6 +99,12 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
         ->name('admin.staff-accounts.index');
     Route::post('admin/staff-accounts', [StaffAccountController::class, 'store'])
         ->name('admin.staff-accounts.store');
+    Route::patch('admin/staff-accounts/{user}/password', [StaffAccountController::class, 'updatePassword'])
+        ->name('admin.staff-accounts.password');
+    Route::patch('admin/staff-accounts/{user}/status', [StaffAccountController::class, 'toggleStatus'])
+        ->name('admin.staff-accounts.status');
+    Route::delete('admin/staff-accounts/{user}', [StaffAccountController::class, 'destroy'])
+        ->name('admin.staff-accounts.destroy');
 
     Route::prefix('admin')->name('admin.')->group(function () {
         Route::get('reports', [ReportController::class, 'index'])

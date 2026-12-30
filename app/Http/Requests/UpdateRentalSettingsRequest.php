@@ -37,7 +37,8 @@ class UpdateRentalSettingsRequest extends FormRequest
                 'string',
                 'max:100',
             ],
-            'gcash_qr_image_url' => ['nullable', 'url', 'max:2048'],
+            'gcash_qr_image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+            'remove_gcash_qr' => ['nullable', 'boolean'],
             'bank_transfer_enabled' => ['nullable', 'boolean'],
             'bank_name' => [
                 Rule::requiredIf($this->boolean('bank_transfer_enabled')),
@@ -57,7 +58,8 @@ class UpdateRentalSettingsRequest extends FormRequest
                 'string',
                 'max:100',
             ],
-            'bank_qr_image_url' => ['nullable', 'url', 'max:2048'],
+            'bank_qr_image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+            'remove_bank_qr' => ['nullable', 'boolean'],
         ];
     }
 }

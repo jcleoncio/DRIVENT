@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\UpdateRentalSettingsRequest;
 use App\Services\RentalSettings;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -24,6 +26,19 @@ class RentalSettingsController extends Controller
         RentalSettings $settings,
     ): RedirectResponse {
         $validated = $request->validated();
+        $existingChannels = $settings->paymentChannels();
+
+        $gcashQrUrl = $this->resolveQrUrl(
+            $request->file('gcash_qr_image'),
+            $request->boolean('remove_gcash_qr'),
+            $existingChannels['gcash']['qr_image_url'] ?? null,
+        );
+
+        $bankQrUrl = $this->resolveQrUrl(
+            $request->file('bank_qr_image'),
+            $request->boolean('remove_bank_qr'),
+            $existingChannels['bank_transfer']['qr_image_url'] ?? null,
+        );
 
         $settings->update(
             [
@@ -42,14 +57,14 @@ class RentalSettingsController extends Controller
                     'enabled' => $request->boolean('gcash_enabled'),
                     'account_name' => $validated['gcash_account_name'] ?? null,
                     'account_number' => $validated['gcash_account_number'] ?? null,
-                    'qr_image_url' => $validated['gcash_qr_image_url'] ?? null,
+                    'qr_image_url' => $gcashQrUrl,
                 ],
                 'bank_transfer' => [
                     'enabled' => $request->boolean('bank_transfer_enabled'),
                     'bank_name' => $validated['bank_name'] ?? null,
                     'account_name' => $validated['bank_account_name'] ?? null,
                     'account_number' => $validated['bank_account_number'] ?? null,
-                    'qr_image_url' => $validated['bank_qr_image_url'] ?? null,
+                    'qr_image_url' => $bankQrUrl,
                 ],
             ],
             $request->user(),
@@ -57,5 +72,41 @@ class RentalSettingsController extends Controller
 
         return to_route('admin.settings.edit')
             ->with('success', 'Business settings saved.');
+    }
+
+    private function resolveQrUrl(
+        ?UploadedFile $uploadedFile,
+        bool $shouldRemove,
+        ?string $existingUrl,
+    ): ?string {
+        if ($uploadedFile instanceof UploadedFile) {
+            $this->deleteStoredQr($existingUrl);
+            $path = $uploadedFile->storePublicly('payment-qr', 'public');
+
+            return Storage::disk('public')->url($path);
+        }
+
+        if ($shouldRemove) {
+            $this->deleteStoredQr($existingUrl);
+
+            return null;
+        }
+
+        return $existingUrl;
+    }
+
+    private function deleteStoredQr(?string $url): void
+    {
+        if (! is_string($url) || $url === '') {
+            return;
+        }
+
+        $prefix = Storage::disk('public')->url('');
+        if (str_starts_with($url, $prefix)) {
+            $relativePath = substr($url, strlen($prefix));
+            if ($relativePath !== '') {
+                Storage::disk('public')->delete($relativePath);
+            }
+        }
     }
 }
