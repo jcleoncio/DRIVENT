@@ -1,10 +1,23 @@
-import { Form, Head, Link } from '@inertiajs/react';
-import { Button } from '@/components/ui/button';
+import { Head, Link, router } from '@inertiajs/react';
+import { CarFront, RotateCcw, Search } from 'lucide-react';
+import { type FormEvent, useState } from 'react';
+import { EmptyState } from '@/components/empty-state';
+import { PageHeader } from '@/components/page-header';
 import PublicCatalogHeader from '@/components/public-catalog-header';
 import PublicVehicleCard from '@/components/public-vehicle-card';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import type { CatalogFilters, PublicVehicle } from '@/types/catalog';
+import { Label } from '@/components/ui/label';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
 import { index as vehicleIndex } from '@/routes/vehicles';
+import type { CatalogFilters, PublicVehicle } from '@/types/catalog';
 
 type Category = { id: number; name: string };
 type LinkItem = { url: string | null; label: string; active: boolean };
@@ -21,144 +34,263 @@ export default function VehiclesIndex({
     categories,
     filters,
     isAuthenticated,
+    errors = {},
 }: {
     vehicles: Paginator<PublicVehicle>;
     categories: Category[];
     filters: CatalogFilters;
     isAuthenticated: boolean;
+    errors?: Record<string, string>;
 }) {
+    const [search, setSearch] = useState(filters.search);
+    const [categoryId, setCategoryId] = useState(
+        filters.category_id ? String(filters.category_id) : 'all',
+    );
+    const [transmission, setTransmission] = useState(
+        filters.transmission || 'all',
+    );
+    const [seats, setSeats] = useState(filters.seats);
+    const [minPrice, setMinPrice] = useState(filters.min_price);
+    const [maxPrice, setMaxPrice] = useState(filters.max_price);
+    const [pickupAt, setPickupAt] = useState(filters.pickup_at);
+    const [returnAt, setReturnAt] = useState(filters.return_at);
+
+    function submitFilters(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        router.get(
+            vehicleIndex.url(),
+            {
+                search: search || undefined,
+                category_id: categoryId !== 'all' ? categoryId : undefined,
+                transmission:
+                    transmission !== 'all' ? transmission : undefined,
+                seats: seats || undefined,
+                min_price: minPrice || undefined,
+                max_price: maxPrice || undefined,
+                pickup_at: pickupAt || undefined,
+                return_at: returnAt || undefined,
+            },
+            { preserveState: true, preserveScroll: true },
+        );
+    }
+
+    function resetFilters() {
+        setSearch('');
+        setCategoryId('all');
+        setTransmission('all');
+        setSeats('');
+        setMinPrice('');
+        setMaxPrice('');
+        setPickupAt('');
+        setReturnAt('');
+        router.get(vehicleIndex.url(), {}, { preserveScroll: true });
+    }
+
     return (
         <>
             <Head title="Browse cars" />
-            <PublicCatalogHeader isAuthenticated={isAuthenticated} hideForStaffAndAdmin />
-            <main className="mx-auto flex w-full max-w-7xl flex-col gap-8 px-4 py-8 sm:px-6 lg:px-8">
-                <header className="flex flex-col gap-2">
-                    <p className="text-sm font-medium text-primary">Find your next ride</p>
-                    <h1 className="text-3xl font-semibold tracking-tight">Browse our cars</h1>
-                    <p className="max-w-2xl text-muted-foreground">
-                        Choose a vehicle and search your travel dates to check availability.
-                    </p>
-                </header>
+            <PublicCatalogHeader
+                isAuthenticated={isAuthenticated}
+                hideWhenAuthenticated
+            />
 
-                <Form
-                    action={vehicleIndex.url()}
-                    method="get"
-                    className="grid gap-4 rounded-xl border bg-card p-5 sm:grid-cols-2 lg:grid-cols-4"
-                >
-                    {({ errors }) => (
-                        <>
-                            <div className="grid gap-2">
-                                <label htmlFor="search" className="text-sm font-medium">Search</label>
-                                <Input
-                                    id="search"
-                                    name="search"
-                                    defaultValue={filters.search}
-                                    placeholder="Name, make or model"
-                                />
+            <main className="mx-auto flex w-full max-w-7xl flex-col gap-8 px-4 py-8 sm:px-6 lg:px-8">
+                <PageHeader
+                    title="Browse Vehicles"
+                    description="Filter by category, transmission, budget, or travel dates to check live availability."
+                />
+
+                <Card>
+                    <CardContent className="pt-6">
+                        <form
+                            onSubmit={submitFilters}
+                            className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+                        >
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="search">Search</Label>
+                                <div className="relative">
+                                    <Search className="pointer-events-none absolute top-2.5 left-3 size-4 text-muted-foreground" />
+                                    <Input
+                                        id="search"
+                                        value={search}
+                                        onChange={(e) =>
+                                            setSearch(e.target.value)
+                                        }
+                                        placeholder="Name, make, or model"
+                                        className="pl-9"
+                                    />
+                                </div>
                             </div>
-                            <div className="grid gap-2">
-                                <label htmlFor="category_id" className="text-sm font-medium">Category</label>
-                                <select
-                                    id="category_id"
-                                    name="category_id"
-                                    defaultValue={filters.category_id}
-                                    className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="category_id">Category</Label>
+                                <Select
+                                    value={categoryId}
+                                    onValueChange={setCategoryId}
                                 >
-                                    <option value="">All categories</option>
-                                    {categories.map((category) => (
-                                        <option key={category.id} value={category.id}>
-                                            {category.name}
-                                        </option>
-                                    ))}
-                                </select>
+                                    <SelectTrigger id="category_id">
+                                        <SelectValue placeholder="All categories" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="all">
+                                            All categories
+                                        </SelectItem>
+                                        {categories.map((category) => (
+                                            <SelectItem
+                                                key={category.id}
+                                                value={String(category.id)}
+                                            >
+                                                {category.name}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
                             </div>
-                            <div className="grid gap-2">
-                                <label htmlFor="transmission" className="text-sm font-medium">Transmission</label>
-                                <select
-                                    id="transmission"
-                                    name="transmission"
-                                    defaultValue={filters.transmission}
-                                    className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="transmission">
+                                    Transmission
+                                </Label>
+                                <Select
+                                    value={transmission}
+                                    onValueChange={setTransmission}
                                 >
-                                    <option value="">Any transmission</option>
-                                    <option value="automatic">Automatic</option>
-                                    <option value="manual">Manual</option>
-                                </select>
+                                    <SelectTrigger id="transmission">
+                                        <SelectValue placeholder="Any transmission" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="all">
+                                            Any transmission
+                                        </SelectItem>
+                                        <SelectItem value="automatic">
+                                            Automatic
+                                        </SelectItem>
+                                        <SelectItem value="manual">
+                                            Manual
+                                        </SelectItem>
+                                    </SelectContent>
+                                </Select>
                             </div>
-                            <div className="grid gap-2">
-                                <label htmlFor="seats" className="text-sm font-medium">Seats</label>
+
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="seats">Min. seats</Label>
                                 <Input
                                     id="seats"
-                                    name="seats"
                                     type="number"
                                     min="1"
                                     max="255"
-                                    defaultValue={filters.seats}
+                                    value={seats}
+                                    onChange={(e) => setSeats(e.target.value)}
                                     placeholder="Any"
                                 />
                             </div>
-                            <div className="grid gap-2">
-                                <label htmlFor="min_price" className="text-sm font-medium">Minimum PHP / day</label>
+
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="min_price">
+                                    Min PHP / day
+                                </Label>
                                 <Input
                                     id="min_price"
-                                    name="min_price"
                                     type="number"
                                     min="0"
                                     step="0.01"
-                                    defaultValue={filters.min_price}
+                                    value={minPrice}
+                                    onChange={(e) =>
+                                        setMinPrice(e.target.value)
+                                    }
                                 />
-                                {errors.min_price && <p className="text-sm text-destructive">{errors.min_price}</p>}
+                                {errors.min_price && (
+                                    <p className="text-xs text-destructive">
+                                        {errors.min_price}
+                                    </p>
+                                )}
                             </div>
-                            <div className="grid gap-2">
-                                <label htmlFor="max_price" className="text-sm font-medium">Maximum PHP / day</label>
+
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="max_price">
+                                    Max PHP / day
+                                </Label>
                                 <Input
                                     id="max_price"
-                                    name="max_price"
                                     type="number"
                                     min="0"
                                     step="0.01"
-                                    defaultValue={filters.max_price}
+                                    value={maxPrice}
+                                    onChange={(e) =>
+                                        setMaxPrice(e.target.value)
+                                    }
                                 />
-                                {errors.max_price && <p className="text-sm text-destructive">{errors.max_price}</p>}
+                                {errors.max_price && (
+                                    <p className="text-xs text-destructive">
+                                        {errors.max_price}
+                                    </p>
+                                )}
                             </div>
-                            <div className="grid gap-2">
-                                <label htmlFor="pickup_at" className="text-sm font-medium">Pickup</label>
+
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="pickup_at">Pickup</Label>
                                 <Input
                                     id="pickup_at"
-                                    name="pickup_at"
                                     type="datetime-local"
-                                    defaultValue={filters.pickup_at}
+                                    value={pickupAt}
+                                    onChange={(e) =>
+                                        setPickupAt(e.target.value)
+                                    }
                                     aria-invalid={Boolean(errors.pickup_at)}
                                 />
-                                {errors.pickup_at && <p className="text-sm text-destructive">{errors.pickup_at}</p>}
+                                {errors.pickup_at && (
+                                    <p className="text-xs text-destructive">
+                                        {errors.pickup_at}
+                                    </p>
+                                )}
                             </div>
-                            <div className="grid gap-2">
-                                <label htmlFor="return_at" className="text-sm font-medium">Return</label>
+
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="return_at">Return</Label>
                                 <Input
                                     id="return_at"
-                                    name="return_at"
                                     type="datetime-local"
-                                    defaultValue={filters.return_at}
+                                    value={returnAt}
+                                    onChange={(e) =>
+                                        setReturnAt(e.target.value)
+                                    }
                                     aria-invalid={Boolean(errors.return_at)}
                                 />
-                                {errors.return_at && <p className="text-sm text-destructive">{errors.return_at}</p>}
+                                {errors.return_at && (
+                                    <p className="text-xs text-destructive">
+                                        {errors.return_at}
+                                    </p>
+                                )}
                             </div>
-                            <div className="flex items-end sm:col-span-2 lg:col-span-4">
+
+                            <div className="flex flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-4">
                                 <Button type="submit">Search cars</Button>
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    onClick={resetFilters}
+                                >
+                                    <RotateCcw className="mr-1.5 size-3.5" />
+                                    Reset filters
+                                </Button>
                             </div>
-                        </>
-                    )}
-                </Form>
+                        </form>
+                    </CardContent>
+                </Card>
 
                 <section className="flex flex-col gap-5">
                     <div className="flex flex-wrap items-end justify-between gap-3">
                         <div>
-                            <h2 className="text-xl font-semibold">Available vehicles</h2>
+                            <h2 className="text-lg font-semibold">
+                                Available Vehicles
+                            </h2>
                             <p className="text-sm text-muted-foreground">
-                                Showing {vehicles.from ?? 0}–{vehicles.to ?? 0} of {vehicles.total}
+                                Showing {vehicles.from ?? 0}–{vehicles.to ?? 0}{' '}
+                                of {vehicles.total}
                             </p>
                         </div>
                     </div>
+
                     {vehicles.data.length > 0 ? (
                         <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
                             {vehicles.data.map((vehicle) => (
@@ -170,23 +302,49 @@ export default function VehiclesIndex({
                             ))}
                         </div>
                     ) : (
-                        <p className="rounded-xl border p-10 text-center text-muted-foreground">
-                            No cars match these filters.
-                        </p>
-                    )}
-                    <nav className="flex flex-wrap gap-2" aria-label="Vehicle pages">
-                        {vehicles.links.map((link, index) =>
-                            link.url ? (
-                                <Link
-                                    key={`${link.label}-${index}`}
-                                    href={link.url}
-                                    className={`rounded-md border px-3 py-1.5 text-sm ${link.active ? 'bg-primary text-primary-foreground' : 'bg-background hover:bg-muted'}`}
+                        <EmptyState
+                            icon={CarFront}
+                            title="No vehicles match these filters"
+                            description="Try adjusting your dates, category, or price range."
+                            action={
+                                <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={resetFilters}
                                 >
-                                    {link.label.replace(/&laquo;|&raquo;/g, '')}
-                                </Link>
-                            ) : null,
-                        )}
-                    </nav>
+                                    Clear filters
+                                </Button>
+                            }
+                        />
+                    )}
+
+                    {vehicles.links.length > 3 && (
+                        <nav
+                            className="flex flex-wrap gap-1.5"
+                            aria-label="Vehicle pages"
+                        >
+                            {vehicles.links.map((link, index) =>
+                                link.url ? (
+                                    <Button
+                                        key={`${link.label}-${index}`}
+                                        asChild
+                                        size="sm"
+                                        variant={
+                                            link.active ? 'default' : 'outline'
+                                        }
+                                    >
+                                        <Link
+                                            href={link.url}
+                                            preserveScroll
+                                            dangerouslySetInnerHTML={{
+                                                __html: link.label,
+                                            }}
+                                        />
+                                    </Button>
+                                ) : null,
+                            )}
+                        </nav>
+                    )}
                 </section>
             </main>
         </>

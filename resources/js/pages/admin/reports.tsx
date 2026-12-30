@@ -1,13 +1,47 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { ArrowDownRight, ArrowUpRight, ChartNoAxesCombined, FileBarChart, Wallet } from 'lucide-react';
+import {
+    ArrowDownRight,
+    ArrowUpRight,
+    CalendarDays,
+    Download,
+    FileBarChart,
+    Gauge,
+    Wallet,
+} from 'lucide-react';
 import { type FormEvent, useState } from 'react';
-import type { LucideIcon } from 'lucide-react';
+import {
+    Bar,
+    BarChart,
+    CartesianGrid,
+    Cell,
+    ResponsiveContainer,
+    Tooltip,
+    XAxis,
+    YAxis,
+} from 'recharts';
 import { index as reportIndex } from '@/actions/App/Http/Controllers/Admin/ReportController';
 import { show as showReservation } from '@/actions/App/Http/Controllers/Staff/ReservationController';
-import { Badge } from '@/components/ui/badge';
+import { EmptyState } from '@/components/empty-state';
+import { PageHeader } from '@/components/page-header';
+import { StatCard } from '@/components/stat-card';
+import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
+import {
+    Card,
+    CardContent,
+    CardDescription,
+    CardHeader,
+    CardTitle,
+} from '@/components/ui/card';
+import { DatePicker } from '@/components/ui/date-picker';
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from '@/components/ui/table';
 
 type Filters = {
     from: string;
@@ -46,12 +80,14 @@ const peso = new Intl.NumberFormat('en-PH', {
     currency: 'PHP',
 });
 
-function formatPeso(value: string): string {
+function formatPeso(value: string | number): string {
     return peso.format(Number(value));
 }
 
 function label(value: string): string {
-    return value.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+    return value
+        .replaceAll('_', ' ')
+        .replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
 function formatDate(value: string): string {
@@ -60,33 +96,6 @@ function formatDate(value: string): string {
         day: 'numeric',
         year: 'numeric',
     }).format(new Date(value.replace(' ', 'T')));
-}
-
-function SummaryCard({
-    title,
-    value,
-    description,
-    icon: Icon,
-}: {
-    title: string;
-    value: string;
-    description: string;
-    icon: LucideIcon;
-}) {
-    return (
-        <Card>
-            <CardContent className="flex items-start justify-between gap-4 p-5">
-                <div className="grid gap-2">
-                    <p className="text-sm text-muted-foreground">{title}</p>
-                    <p className="text-2xl font-semibold tabular-nums tracking-tight">{value}</p>
-                    <p className="text-xs text-muted-foreground">{description}</p>
-                </div>
-                <span className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
-                    <Icon className="size-5" aria-hidden="true" />
-                </span>
-            </CardContent>
-        </Card>
-    );
 }
 
 export default function AdminReports({
@@ -104,239 +113,414 @@ export default function AdminReports({
         event.preventDefault();
         if (from > to) {
             setRangeError('The end date must be on or after the start date.');
-
             return;
         }
 
         setRangeError(null);
-        router.get(reportIndex.url(), { from, to }, { preserveState: true, preserveScroll: true });
+        router.get(
+            reportIndex.url(),
+            { from, to },
+            { preserveState: true, preserveScroll: true },
+        );
     }
+
+    const revenueChartData = [
+        {
+            name: 'Rental Payments',
+            amount: Number(report.revenue.rental_payments),
+            fill: 'var(--chart-1)',
+        },
+        {
+            name: 'Deductions',
+            amount: Number(report.revenue.deposit_deductions),
+            fill: 'var(--chart-3)',
+        },
+        {
+            name: 'Refunds',
+            amount: Number(report.revenue.refunds),
+            fill: 'var(--chart-5)',
+        },
+        {
+            name: 'Net Revenue',
+            amount: Number(report.revenue.net_revenue),
+            fill: 'var(--chart-2)',
+        },
+    ];
+
+    const statusChartData = report.reservation_statuses.map((item) => ({
+        name: label(item.status),
+        count: item.count,
+    }));
 
     return (
         <>
             <Head title="Reports" />
 
-            <main className="mx-auto flex w-full max-w-7xl flex-col gap-6 p-6">
-                <header className="flex flex-col justify-between gap-5 border-b pb-6 sm:flex-row sm:items-end">
-                    <div className="grid gap-2">
-                        <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
-                            Admin / Performance
-                        </p>
-                        <h1 className="text-3xl font-semibold tracking-tight">Reports</h1>
-                        <p className="max-w-2xl text-sm text-muted-foreground">
-                            Review rental income, reservation activity, collected charges, and fleet status.
-                        </p>
-                    </div>
-                    <form onSubmit={submitFilters} className="flex flex-wrap items-end gap-3">
-                        <label className="grid gap-1.5 text-xs font-medium">
-                            From
-                            <Input
-                                type="date"
-                                value={from}
-                                onChange={(event) => setFrom(event.target.value)}
-                                required
-                            />
-                        </label>
-                        <label className="grid gap-1.5 text-xs font-medium">
-                            Through
-                            <Input
-                                type="date"
-                                value={to}
-                                onChange={(event) => setTo(event.target.value)}
-                                required
-                            />
-                        </label>
-                        <Button type="submit">Update report</Button>
-                        <Button variant="outline" asChild>
-                            <a href={reportIndex.url({
-                                query: { from, to, download: 'csv' },
-                            })}>
-                                Download CSV
-                            </a>
-                        </Button>
-                        {rangeError && (
-                            <p role="alert" className="w-full text-sm text-destructive">
-                                {rangeError}
-                            </p>
-                        )}
-                    </form>
-                </header>
-
-                <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Revenue summary">
-                    <Card className="overflow-hidden border-slate-950 bg-slate-950 text-white sm:col-span-2 dark:border-slate-800 dark:bg-slate-900">
-                        <CardContent className="flex h-full flex-col justify-between gap-8 p-6 sm:p-7">
-                            <div className="flex items-start justify-between gap-4">
-                                <div className="grid gap-2">
-                                    <p className="text-xs font-semibold tracking-[0.18em] text-emerald-300 uppercase">
-                                        Net revenue
-                                    </p>
-                                    <p className="text-4xl font-semibold tabular-nums tracking-tight sm:text-5xl">
-                                        {formatPeso(report.revenue.net_revenue)}
-                                    </p>
-                                </div>
-                                <ChartNoAxesCombined className="size-6 text-emerald-300" aria-hidden="true" />
+            <main className="flex flex-1 flex-col gap-6 p-4 md:p-6">
+                <PageHeader
+                    title="Financial & Operations Reports"
+                    description={`Performance summary from ${filters.from} through ${filters.to}.`}
+                    actions={
+                        <form
+                            onSubmit={submitFilters}
+                            className="flex flex-wrap items-end gap-2"
+                        >
+                            <div className="grid gap-1 text-xs font-medium text-muted-foreground">
+                                <span>From</span>
+                                <DatePicker value={from} onChange={setFrom} />
                             </div>
-                            <p className="max-w-md text-sm leading-6 text-slate-300">
-                                Rental payments and deposit deductions, less recorded refunds, for {filters.from} through {filters.to}.
-                            </p>
-                        </CardContent>
-                    </Card>
-                    <SummaryCard
-                        title="Rental payments"
+                            <div className="grid gap-1 text-xs font-medium text-muted-foreground">
+                                <span>Through</span>
+                                <DatePicker value={to} onChange={setTo} />
+                            </div>
+                            <Button type="submit" size="sm">
+                                Apply
+                            </Button>
+                            <Button variant="outline" size="sm" asChild>
+                                <a
+                                    href={reportIndex.url({
+                                        query: { from, to, download: 'csv' },
+                                    })}
+                                >
+                                    <Download className="mr-1.5 size-4" />
+                                    CSV
+                                </a>
+                            </Button>
+                        </form>
+                    }
+                />
+
+                {rangeError && (
+                    <p role="alert" className="text-sm text-destructive">
+                        {rangeError}
+                    </p>
+                )}
+
+                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                    <StatCard
+                        label="Net Revenue"
+                        value={formatPeso(report.revenue.net_revenue)}
+                        helper="Payments + deductions minus refunds"
+                        icon={Wallet}
+                        tone="success"
+                    />
+                    <StatCard
+                        label="Rental Payments"
                         value={formatPeso(report.revenue.rental_payments)}
-                        description="Down payments, balances, and charge payments"
+                        helper="Down payments, balances, and charges"
                         icon={ArrowUpRight}
                     />
-                    <SummaryCard
-                        title="Deposit deductions"
+                    <StatCard
+                        label="Fleet Utilization"
+                        value={
+                            report.utilization.percent
+                                ? `${report.utilization.percent}%`
+                                : 'N/A'
+                        }
+                        helper={`${report.utilization.booked_hours} / ${report.utilization.fleet_capacity_hours} hrs (${report.utilization.fleet_vehicle_count} vehicles)`}
+                        icon={Gauge}
+                    />
+                    <StatCard
+                        label="Deposit Deductions"
                         value={formatPeso(report.revenue.deposit_deductions)}
-                        description="Recorded against return charges"
-                        icon={Wallet}
-                    />
-                    <SummaryCard
-                        title="Refunds"
-                        value={formatPeso(report.revenue.refunds)}
-                        description="Recorded down-payment refunds"
-                        icon={ArrowDownRight}
-                    />
-                    <SummaryCard
-                        title="Outstanding charges"
-                        value={formatPeso(report.outstanding_charges)}
-                        description="Remaining collectible balance across all rentals"
+                        helper="Applied to return charges"
                         icon={FileBarChart}
                     />
-                </section>
+                    <StatCard
+                        label="Refunds"
+                        value={formatPeso(report.revenue.refunds)}
+                        helper="Down-payment refunds issued"
+                        icon={ArrowDownRight}
+                        tone="danger"
+                    />
+                    <StatCard
+                        label="Outstanding Charges"
+                        value={formatPeso(report.outstanding_charges)}
+                        helper="Remaining collectible balance"
+                        icon={FileBarChart}
+                        tone={
+                            Number(report.outstanding_charges) > 0
+                                ? 'warning'
+                                : 'default'
+                        }
+                    />
+                </div>
 
-                <section className="grid gap-5 lg:grid-cols-2">
+                <div className="grid gap-4 lg:grid-cols-2">
                     <Card>
                         <CardHeader>
-                            <CardTitle>Reservation activity</CardTitle>
+                            <CardTitle className="text-base">
+                                Revenue Breakdown
+                            </CardTitle>
+                            <CardDescription>
+                                Financial totals for the selected date range
+                            </CardDescription>
                         </CardHeader>
-                        <CardContent>
-                            <ul className="grid gap-3 sm:grid-cols-2">
-                                {report.reservation_statuses.map((item) => (
-                                    <li
-                                        key={item.status}
-                                        className="flex items-center justify-between gap-4 rounded-lg border px-4 py-3"
+                        <CardContent className="h-72">
+                            <ResponsiveContainer width="100%" height="100%">
+                                <BarChart data={revenueChartData}>
+                                    <CartesianGrid
+                                        strokeDasharray="3 3"
+                                        vertical={false}
+                                        stroke="var(--border)"
+                                    />
+                                    <XAxis
+                                        dataKey="name"
+                                        tick={{
+                                            fontSize: 11,
+                                            fill: 'var(--muted-foreground)',
+                                        }}
+                                        axisLine={false}
+                                        tickLine={false}
+                                    />
+                                    <YAxis
+                                        tick={{
+                                            fontSize: 11,
+                                            fill: 'var(--muted-foreground)',
+                                        }}
+                                        axisLine={false}
+                                        tickLine={false}
+                                    />
+                                    <Tooltip
+                                        cursor={{ fill: 'var(--muted)' }}
+                                        contentStyle={{
+                                            backgroundColor: 'var(--card)',
+                                            borderColor: 'var(--border)',
+                                            borderRadius: '8px',
+                                            color: 'var(--foreground)',
+                                            fontSize: '12px',
+                                        }}
+                                        formatter={(value) => [
+                                            formatPeso(Number(value ?? 0)),
+                                            'Amount',
+                                        ]}
+                                    />
+                                    <Bar dataKey="amount" radius={[6, 6, 0, 0]}>
+                                        {revenueChartData.map((entry) => (
+                                            <Cell
+                                                key={entry.name}
+                                                fill={entry.fill}
+                                            />
+                                        ))}
+                                    </Bar>
+                                </BarChart>
+                            </ResponsiveContainer>
+                        </CardContent>
+                    </Card>
+
+                    <Card>
+                        <CardHeader>
+                            <CardTitle className="text-base">
+                                Reservation Statuses
+                            </CardTitle>
+                            <CardDescription>
+                                Bookings created in this period by status
+                            </CardDescription>
+                        </CardHeader>
+                        <CardContent className="h-72">
+                            {statusChartData.length > 0 ? (
+                                <ResponsiveContainer width="100%" height="100%">
+                                    <BarChart
+                                        data={statusChartData}
+                                        layout="vertical"
+                                        margin={{ left: 16, right: 16 }}
                                     >
-                                        <span className="text-sm">{label(item.status)}</span>
-                                        <Badge variant="secondary" className="tabular-nums">
-                                            {item.count}
-                                        </Badge>
-                                    </li>
-                                ))}
-                            </ul>
+                                        <CartesianGrid
+                                            strokeDasharray="3 3"
+                                            horizontal={false}
+                                            stroke="var(--border)"
+                                        />
+                                        <XAxis
+                                            type="number"
+                                            allowDecimals={false}
+                                            tick={{
+                                                fontSize: 11,
+                                                fill: 'var(--muted-foreground)',
+                                            }}
+                                            axisLine={false}
+                                            tickLine={false}
+                                        />
+                                        <YAxis
+                                            type="category"
+                                            dataKey="name"
+                                            width={120}
+                                            tick={{
+                                                fontSize: 11,
+                                                fill: 'var(--muted-foreground)',
+                                            }}
+                                            axisLine={false}
+                                            tickLine={false}
+                                        />
+                                        <Tooltip
+                                            cursor={{ fill: 'var(--muted)' }}
+                                            contentStyle={{
+                                                backgroundColor: 'var(--card)',
+                                                borderColor: 'var(--border)',
+                                                borderRadius: '8px',
+                                                color: 'var(--foreground)',
+                                                fontSize: '12px',
+                                            }}
+                                        />
+                                        <Bar
+                                            dataKey="count"
+                                            fill="var(--chart-1)"
+                                            radius={[0, 6, 6, 0]}
+                                        />
+                                    </BarChart>
+                                </ResponsiveContainer>
+                            ) : (
+                                <EmptyState
+                                    title="No reservations in range"
+                                    className="h-full border-none bg-transparent py-6"
+                                />
+                            )}
                         </CardContent>
                     </Card>
+                </div>
 
+                <div className="grid gap-4 lg:grid-cols-2">
                     <Card>
                         <CardHeader>
-                            <CardTitle>Fleet status</CardTitle>
-                        </CardHeader>
-                        <CardContent>
-                            <ul className="grid gap-3 sm:grid-cols-3">
-                                {report.fleet_by_status.map((item) => (
-                                    <li
-                                        key={item.status}
-                                        className="grid gap-2 rounded-lg border px-4 py-3"
-                                    >
-                                        <span className="text-sm text-muted-foreground">{label(item.status)}</span>
-                                        <span className="text-2xl font-semibold tabular-nums">{item.count}</span>
-                                    </li>
-                                ))}
-                            </ul>
-                        </CardContent>
-                    </Card>
-
-                    <Card>
-                        <CardHeader>
-                            <CardTitle>Vehicle utilization</CardTitle>
-                        </CardHeader>
-                        <CardContent className="grid gap-2">
-                            <p className="text-3xl font-semibold tabular-nums">
-                                {report.utilization.percent === null
-                                    ? '—'
-                                    : `${report.utilization.percent}%`}
-                            </p>
-                            <p className="text-sm text-muted-foreground">
-                                {report.utilization.booked_hours} of {report.utilization.fleet_capacity_hours} fleet hours scheduled.
-                            </p>
-                            <p className="text-xs text-muted-foreground">
-                                Capacity uses today’s available and maintenance vehicles ({report.utilization.fleet_vehicle_count}); historical fleet changes are not tracked.
-                            </p>
-                        </CardContent>
-                    </Card>
-                </section>
-
-                <section className="grid gap-5 lg:grid-cols-[0.85fr_1.15fr]">
-                    <Card>
-                        <CardHeader>
-                            <CardTitle>Charges recorded</CardTitle>
+                            <CardTitle className="text-base">
+                                Charges by Type
+                            </CardTitle>
                         </CardHeader>
                         <CardContent>
                             {report.charges_by_type.length > 0 ? (
-                                <ul className="grid gap-1">
-                                    {report.charges_by_type.map((item) => (
-                                        <li
-                                            key={item.type}
-                                            className="flex items-center justify-between gap-4 border-b py-3 last:border-0"
-                                        >
-                                            <span className="text-sm">{label(item.type)}</span>
-                                            <span className="font-medium tabular-nums">{formatPeso(item.total)}</span>
-                                        </li>
-                                    ))}
-                                </ul>
+                                <Table>
+                                    <TableHeader>
+                                        <TableRow>
+                                            <TableHead>Charge Type</TableHead>
+                                            <TableHead className="text-right">
+                                                Total
+                                            </TableHead>
+                                        </TableRow>
+                                    </TableHeader>
+                                    <TableBody>
+                                        {report.charges_by_type.map((item) => (
+                                            <TableRow key={item.type}>
+                                                <TableCell className="font-medium capitalize">
+                                                    {label(item.type)}
+                                                </TableCell>
+                                                <TableCell className="text-right tabular-nums">
+                                                    {formatPeso(item.total)}
+                                                </TableCell>
+                                            </TableRow>
+                                        ))}
+                                    </TableBody>
+                                </Table>
                             ) : (
-                                <p className="py-6 text-center text-sm text-muted-foreground">
-                                    No charges were recorded in this period.
-                                </p>
+                                <EmptyState
+                                    title="No charges recorded"
+                                    description="Return charges for this period will appear here."
+                                />
                             )}
                         </CardContent>
                     </Card>
 
                     <Card>
                         <CardHeader>
-                            <CardTitle>Recent reservations</CardTitle>
+                            <CardTitle className="text-base">
+                                Fleet by Status
+                            </CardTitle>
                         </CardHeader>
                         <CardContent>
-                            {report.recent_reservations.length > 0 ? (
-                                <div className="divide-y">
-                                    {report.recent_reservations.map((reservation) => (
-                                        <Link
-                                            key={reservation.id}
-                                            href={showReservation.url(reservation.id)}
-                                            className="group flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
-                                        >
-                                            <span className="grid gap-1">
-                                                <span className="font-medium group-hover:underline">
-                                                    {reservation.customer} · {reservation.vehicle}
-                                                </span>
-                                                <span className="text-xs text-muted-foreground">
-                                                    #{reservation.id} · {formatDate(reservation.created_at)}
-                                                </span>
-                                            </span>
-                                            <span className="flex items-center gap-3">
-                                                <Badge variant="outline">{label(reservation.status)}</Badge>
-                                                <span className="text-sm font-medium tabular-nums">
-                                                    {formatPeso(reservation.rental_fee)}
-                                                </span>
-                                            </span>
-                                        </Link>
-                                    ))}
-                                </div>
+                            {report.fleet_by_status.length > 0 ? (
+                                <Table>
+                                    <TableHeader>
+                                        <TableRow>
+                                            <TableHead>Status</TableHead>
+                                            <TableHead className="text-right">
+                                                Vehicles
+                                            </TableHead>
+                                        </TableRow>
+                                    </TableHeader>
+                                    <TableBody>
+                                        {report.fleet_by_status.map((item) => (
+                                            <TableRow key={item.status}>
+                                                <TableCell>
+                                                    <StatusBadge
+                                                        status={item.status}
+                                                    />
+                                                </TableCell>
+                                                <TableCell className="text-right font-medium tabular-nums">
+                                                    {item.count}
+                                                </TableCell>
+                                            </TableRow>
+                                        ))}
+                                    </TableBody>
+                                </Table>
                             ) : (
-                                <p className="py-6 text-center text-sm text-muted-foreground">
-                                    No reservations were created in this period.
-                                </p>
+                                <EmptyState title="No fleet vehicles" />
                             )}
                         </CardContent>
                     </Card>
-                </section>
+                </div>
+
+                <Card>
+                    <CardHeader>
+                        <CardTitle className="text-base">
+                            Recent Reservations
+                        </CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                        {report.recent_reservations.length > 0 ? (
+                            <Table>
+                                <TableHeader>
+                                    <TableRow>
+                                        <TableHead>ID</TableHead>
+                                        <TableHead>Customer</TableHead>
+                                        <TableHead>Vehicle</TableHead>
+                                        <TableHead>Status</TableHead>
+                                        <TableHead>Created</TableHead>
+                                        <TableHead className="text-right">
+                                            Rental Fee
+                                        </TableHead>
+                                    </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                    {report.recent_reservations.map((item) => (
+                                        <TableRow key={item.id}>
+                                            <TableCell className="font-mono text-xs">
+                                                <Link
+                                                    href={showReservation(
+                                                        item.id,
+                                                    )}
+                                                    className="font-medium underline-offset-4 hover:underline"
+                                                >
+                                                    #{item.id}
+                                                </Link>
+                                            </TableCell>
+                                            <TableCell className="font-medium">
+                                                {item.customer}
+                                            </TableCell>
+                                            <TableCell className="text-muted-foreground">
+                                                {item.vehicle}
+                                            </TableCell>
+                                            <TableCell>
+                                                <StatusBadge
+                                                    status={item.status}
+                                                />
+                                            </TableCell>
+                                            <TableCell className="text-muted-foreground">
+                                                {formatDate(item.created_at)}
+                                            </TableCell>
+                                            <TableCell className="text-right font-medium tabular-nums">
+                                                {formatPeso(item.rental_fee)}
+                                            </TableCell>
+                                        </TableRow>
+                                    ))}
+                                </TableBody>
+                            </Table>
+                        ) : (
+                            <EmptyState
+                                icon={CalendarDays}
+                                title="No recent reservations"
+                            />
+                        )}
+                    </CardContent>
+                </Card>
             </main>
         </>
     );
 }
-
-AdminReports.layout = {
-    title: 'Reports',
-};

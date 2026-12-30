@@ -7,11 +7,12 @@ use App\Models\User;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class RentalEventPhotoController extends Controller
 {
-    public function show(Request $request, RentalEventPhoto $rentalEventPhoto): StreamedResponse
+    public function show(Request $request, RentalEventPhoto $rentalEventPhoto): StreamedResponse|BinaryFileResponse
     {
         $user = $request->user();
 
@@ -28,6 +29,12 @@ class RentalEventPhotoController extends Controller
 
         /** @var FilesystemAdapter $disk */
         $disk = Storage::disk('local');
+
+        if ($request->boolean('inline')) {
+            return response()->file($disk->path($rentalEventPhoto->path), [
+                'Content-Disposition' => 'inline; filename="'.basename($rentalEventPhoto->path).'"',
+            ]);
+        }
 
         return $disk->download(
             $rentalEventPhoto->path,

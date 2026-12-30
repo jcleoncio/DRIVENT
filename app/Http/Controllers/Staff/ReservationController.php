@@ -19,13 +19,19 @@ use App\Models\RentalEventPhoto;
 use App\Models\Reservation;
 use App\Models\ReservationCharge;
 use App\Models\ReservationDocument;
+use App\Models\ReservationMessage;
 use App\Models\Vehicle;
 use App\Services\ReservationWorkflowService;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
+use RuntimeException;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use ZipArchive;
 
 class ReservationController extends Controller
 {
@@ -58,7 +64,7 @@ class ReservationController extends Controller
         $reservation->load([
             'customer:id,name,email',
             'customer.customerProfile:user_id,phone,date_of_birth,address',
-            'vehicle:id,name,make,model,year',
+            'vehicle:id,name,make,model,year,plate_number,current_mileage',
             'documents:id,reservation_id,uploaded_by,document_type,original_name,mime_type,size_bytes,verification_status,expires_at,verified_by,verified_at,rejection_reason',
             'documents.verifiedBy:id,name',
             'statusHistory.changedBy:id,name',
@@ -69,6 +75,7 @@ class ReservationController extends Controller
             'rentalEvents.photos',
             'charges.createdBy:id,name',
             'charges.depositDeductions.recordedBy:id,name',
+            'messages.sender:id,name',
         ]);
 
         $canReplaceVehicle = in_array(
@@ -105,6 +112,8 @@ class ReservationController extends Controller
                     'make' => $reservation->vehicle->make,
                     'model' => $reservation->vehicle->model,
                     'year' => $reservation->vehicle->year,
+                    'plate_number' => $reservation->vehicle->plate_number,
+                    'current_mileage' => $reservation->vehicle->current_mileage,
                 ],
                 'documents' => $reservation->documents->map(fn (ReservationDocument $document): array => [
                     'id' => $document->id,
@@ -181,6 +190,16 @@ class ReservationController extends Controller
                                 'amount' => $deduction->amount,
                                 'recorded_by' => $deduction->recordedBy->name,
                             ])->all(),
+                    ])->values()->all(),
+                'messages' => $reservation->messages
+                    ->sortBy('id')
+                    ->map(fn (ReservationMessage $message): array => [
+                        'id' => $message->id,
+                        'sender_id' => $message->sender_id,
+                        'sender_name' => $message->sender->name,
+                        'is_me' => $message->sender_id === auth()->id(),
+                        'body' => $message->body,
+                        'created_at' => $message->created_at?->toDateTimeString(),
                     ])->values()->all(),
             ],
             'canApprove' => $reservation->status === 'pending',
@@ -377,5 +396,91 @@ class ReservationController extends Controller
 
         return to_route('staff.reservations.show', $reservation)
             ->with('success', 'Document review saved.');
+    }
+
+    public function storeMessage(Request $request, Reservation $reservation): RedirectResponse
+    {
+        $validated = $request->validate([
+            'body' => ['required', 'string', 'max:2000'],
+        ]);
+
+        $reservation->messages()->create([
+            'sender_id' => $request->user()->id,
+            'body' => $validated['body'],
+        ]);
+
+        return back()->with('success', 'Message sent.');
+    }
+
+    public function downloadArchive(Reservation $reservation): BinaryFileResponse
+    {
+        $reservation->load([
+            'customer:id,name,email',
+            'vehicle:id,name,make,model,year,plate_number',
+            'documents',
+            'paymentSubmissions',
+            'rentalEvents.photos',
+        ]);
+
+        $zipPath = tempnam(sys_get_temp_dir(), 'drivent_res_');
+        if ($zipPath === false) {
+            throw new RuntimeException('Unable to create temporary archive file.');
+        }
+
+        $zip = new ZipArchive;
+        if ($zip->open($zipPath, ZipArchive::OVERWRITE | ZipArchive::CREATE) !== true) {
+            throw new RuntimeException('Unable to open ZIP archive for writing.');
+        }
+
+        $summary = implode("\n", [
+            "Drivent Reservation #{$reservation->id}",
+            "Status: {$reservation->status}",
+            "Customer: {$reservation->customer->name} ({$reservation->customer->email})",
+            "Vehicle: {$reservation->vehicle->year} {$reservation->vehicle->name} ({$reservation->vehicle->plate_number})",
+            "Pickup: {$reservation->pickup_at->toDateTimeString()}",
+            "Expected Return: {$reservation->expected_return_at->toDateTimeString()}",
+            "Rental Fee: PHP {$reservation->rental_fee}",
+            "Down Payment: PHP {$reservation->down_payment_amount_snapshot}",
+            "Security Deposit: PHP {$reservation->security_deposit_snapshot}",
+        ]);
+        $zip->addFromString('reservation-summary.txt', $summary);
+
+        /** @var FilesystemAdapter $localDisk */
+        $localDisk = Storage::disk('local');
+
+        foreach ($reservation->documents as $doc) {
+            if ($doc->disk === 'local' && $localDisk->exists($doc->path)) {
+                $zip->addFile(
+                    $localDisk->path($doc->path),
+                    "documents/{$doc->id}_{$doc->document_type}_{$doc->original_name}",
+                );
+            }
+        }
+
+        foreach ($reservation->paymentSubmissions as $submission) {
+            if ($submission->disk === 'local' && $localDisk->exists($submission->path)) {
+                $zip->addFile(
+                    $localDisk->path($submission->path),
+                    "payment-proofs/{$submission->id}_{$submission->method}_{$submission->original_name}",
+                );
+            }
+        }
+
+        foreach ($reservation->rentalEvents as $event) {
+            foreach ($event->photos as $photo) {
+                if ($photo->disk === 'local' && $localDisk->exists($photo->path)) {
+                    $zip->addFile(
+                        $localDisk->path($photo->path),
+                        "inspections/{$event->event_type}_{$photo->id}_".basename($photo->path),
+                    );
+                }
+            }
+        }
+
+        $zip->close();
+
+        return response()
+            ->download($zipPath, "reservation-{$reservation->id}-files.zip")
+            ->deleteFileAfterSend(true);
     }
 }

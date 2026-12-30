@@ -5,6 +5,7 @@ use App\Http\Controllers\Admin\ReportController;
 use App\Http\Controllers\Admin\StaffAccountController;
 use App\Http\Controllers\Admin\VehicleCategoryController;
 use App\Http\Controllers\Customer\ReservationController as CustomerReservationController;
+use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\PaymentSubmissionProofController;
 use App\Http\Controllers\PublicVehicleController;
 use App\Http\Controllers\RentalEventPhotoController;
@@ -18,23 +19,23 @@ Route::get('/', [PublicVehicleController::class, 'home'])->name('home');
 Route::get('vehicles', [PublicVehicleController::class, 'index'])->name('vehicles.index');
 Route::get('vehicles/{vehicle}', [PublicVehicleController::class, 'show'])->name('vehicles.show');
 
-Route::middleware(['auth', 'verified'])->group(function () {
-    Route::inertia('dashboard', 'dashboard')->name('dashboard');
+Route::middleware(['auth'])->group(function () {
+    Route::get('dashboard', DashboardController::class)->name('dashboard');
 
     Route::get('reservation-documents/{document}', [ReservationDocumentController::class, 'show'])
         ->name('reservation-documents.show');
 });
 
-Route::middleware(['auth', 'verified'])->get(
+Route::middleware(['auth'])->get(
     'payment-submission-proofs/{paymentSubmission}',
     [PaymentSubmissionProofController::class, 'show'],
 )->name('payment-submission-proofs.show');
-Route::middleware(['auth', 'verified'])->get(
+Route::middleware(['auth'])->get(
     'rental-event-photos/{rentalEventPhoto}',
     [RentalEventPhotoController::class, 'show'],
 )->name('rental-event-photos.show');
 
-Route::middleware(['auth', 'verified', 'role:customer'])->group(function () {
+Route::middleware(['auth', 'role:customer'])->group(function () {
     Route::get('my/reservations', [CustomerReservationController::class, 'index'])
         ->name('customer.reservations.index');
     Route::get('my/reservations/{reservation}', [CustomerReservationController::class, 'show'])
@@ -47,9 +48,13 @@ Route::middleware(['auth', 'verified', 'role:customer'])->group(function () {
         CustomerReservationController::class,
         'storePaymentProof',
     ])->name('customer.reservations.payment-submissions.store');
+    Route::post('my/reservations/{reservation}/messages', [
+        CustomerReservationController::class,
+        'storeMessage',
+    ])->name('customer.reservations.messages.store');
 });
 
-Route::middleware(['auth', 'verified', 'role:staff|admin'])->group(function () {
+Route::middleware(['auth', 'role:staff|admin'])->group(function () {
     Route::get('staff/dashboard', StaffDashboardController::class)->name('staff.dashboard');
 
     Route::prefix('staff/reservations')->name('staff.reservations.')->group(function () {
@@ -82,10 +87,14 @@ Route::middleware(['auth', 'verified', 'role:staff|admin'])->group(function () {
         Route::patch('{reservation}/documents/{document}', [StaffReservationController::class, 'updateDocument'])
             ->scopeBindings()
             ->name('documents.update');
+        Route::post('{reservation}/messages', [StaffReservationController::class, 'storeMessage'])
+            ->name('messages.store');
+        Route::get('{reservation}/archive', [StaffReservationController::class, 'downloadArchive'])
+            ->name('archive');
     });
 });
 
-Route::middleware(['auth', 'verified', 'role:admin'])->group(function () {
+Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::get('admin/staff-accounts', [StaffAccountController::class, 'index'])
         ->name('admin.staff-accounts.index');
     Route::post('admin/staff-accounts', [StaffAccountController::class, 'store'])
@@ -114,6 +123,8 @@ Route::middleware(['auth', 'verified', 'role:admin'])->group(function () {
             ->name('vehicles.update');
         Route::delete('vehicles/{vehicle}', [VehicleController::class, 'destroy'])
             ->name('vehicles.destroy');
+        Route::patch('vehicles/{vehicle}/photos/reorder', [VehicleController::class, 'reorderPhotos'])
+            ->name('vehicles.photos.reorder');
         Route::patch('vehicles/{vehicle}/photos/{photo}/order', [VehicleController::class, 'updatePhotoOrder'])
             ->scopeBindings()
             ->name('vehicles.photos.order');

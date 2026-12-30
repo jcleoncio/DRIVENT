@@ -86,6 +86,10 @@ class VehicleController extends Controller
             }),
         );
 
+        if ($request->boolean('_modal')) {
+            return back()->with('success', 'Vehicle created.');
+        }
+
         return to_route('admin.vehicles.edit', $vehicle)
             ->with('success', 'Vehicle created.');
     }
@@ -115,6 +119,10 @@ class VehicleController extends Controller
             },
         );
 
+        if ($request->boolean('_modal')) {
+            return back()->with('success', 'Vehicle updated.');
+        }
+
         return to_route('admin.vehicles.edit', $vehicle)
             ->with('success', 'Vehicle updated.');
     }
@@ -136,6 +144,24 @@ class VehicleController extends Controller
         ]);
 
         $photo->update($validated);
+
+        return back()->with('success', 'Photo order updated.');
+    }
+
+    public function reorderPhotos(Request $request, Vehicle $vehicle): RedirectResponse
+    {
+        $validated = $request->validate([
+            'photo_ids' => ['required', 'array', 'min:1'],
+            'photo_ids.*' => ['required', 'integer', Rule::exists('vehicle_photos', 'id')->where('vehicle_id', $vehicle->id)],
+        ]);
+
+        DB::transaction(function () use ($vehicle, $validated): void {
+            foreach ($validated['photo_ids'] as $index => $photoId) {
+                $vehicle->photos()
+                    ->whereKey($photoId)
+                    ->update(['sort_order' => $index]);
+            }
+        });
 
         return back()->with('success', 'Photo order updated.');
     }

@@ -8,6 +8,7 @@ use App\Http\Requests\SubmitDownPaymentProofRequest;
 use App\Models\Payment;
 use App\Models\PaymentSubmission;
 use App\Models\Reservation;
+use App\Models\ReservationMessage;
 use App\Models\Vehicle;
 use App\Services\RentalSettings;
 use App\Services\ReservationWorkflowService;
@@ -42,15 +43,18 @@ class ReservationController extends Controller
         $record = Reservation::query()
             ->where('customer_id', $request->user()->id)
             ->with([
-                'vehicle:id,name,make,model,year',
+                'vehicle:id,name,make,model,year,current_mileage',
                 'documents:id,reservation_id,document_type,original_name,mime_type,size_bytes,verification_status,expires_at,rejection_reason',
                 'statusHistory.changedBy:id,name',
                 'payments',
                 'paymentSubmissions',
+                'messages.sender:id,name',
             ])
             ->findOrFail($reservation);
 
         $paymentChannels = $settings->availablePaymentChannels();
+        $canRequestVehicleChange = in_array($record->status, ['pending', 'awaiting_down_payment', 'confirmed'], true)
+            && $record->pickup_at->isFuture();
 
         return Inertia::render('reservations/show', [
             'reservation' => $this->reservationData($record, $workflow),
@@ -61,6 +65,14 @@ class ReservationController extends Controller
                 && $record->payments->where('kind', 'down_payment')->isEmpty()
                 && $record->paymentSubmissions->where('status', 'pending')->isEmpty()
                 && $paymentChannels !== [],
+            'canRequestVehicleChange' => $canRequestVehicleChange,
+            'alternativeVehicles' => $canRequestVehicleChange
+                ? Vehicle::query()
+                    ->where('status', 'available')
+                    ->whereKeyNot($record->vehicle_id)
+                    ->orderBy('name')
+                    ->get(['id', 'name', 'make', 'model', 'year'])
+                : [],
             'paymentChannels' => $paymentChannels,
         ]);
     }
@@ -102,6 +114,22 @@ class ReservationController extends Controller
             ->with('success', 'Payment proof submitted. Staff will verify the transfer before confirming payment.');
     }
 
+    public function storeMessage(Request $request, Reservation $reservation): RedirectResponse
+    {
+        abort_unless($reservation->customer_id === $request->user()->id, 403);
+
+        $validated = $request->validate([
+            'body' => ['required', 'string', 'max:2000'],
+        ]);
+
+        $reservation->messages()->create([
+            'sender_id' => $request->user()->id,
+            'body' => $validated['body'],
+        ]);
+
+        return back()->with('success', 'Message sent.');
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -129,6 +157,7 @@ class ReservationController extends Controller
                 'make' => $reservation->vehicle->make,
                 'model' => $reservation->vehicle->model,
                 'year' => $reservation->vehicle->year,
+                'current_mileage' => $reservation->vehicle->current_mileage,
             ],
             'documents' => $reservation->documents->map(fn ($document): array => [
                 'id' => $document->id,
@@ -167,6 +196,16 @@ class ReservationController extends Controller
                     'submitted_at' => $submission->submitted_at->toDateTimeString(),
                     'rejection_reason' => $submission->rejection_reason,
                     'proof_url' => route('payment-submission-proofs.show', $submission),
+                ])->values()->all(),
+            'messages' => $reservation->messages
+                ->sortBy('id')
+                ->map(fn (ReservationMessage $message): array => [
+                    'id' => $message->id,
+                    'sender_id' => $message->sender_id,
+                    'sender_name' => $message->sender->name,
+                    'is_me' => $message->sender_id === auth()->id(),
+                    'body' => $message->body,
+                    'created_at' => $message->created_at?->toDateTimeString(),
                 ])->values()->all(),
         ];
     }

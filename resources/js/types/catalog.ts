@@ -18,6 +18,7 @@ export type PublicVehicle = {
     color: string | null;
     seats: number;
     transmission: 'automatic' | 'manual';
+    current_mileage?: number;
     daily_rate: string;
     security_deposit: string;
     category: { id: number; name: string };

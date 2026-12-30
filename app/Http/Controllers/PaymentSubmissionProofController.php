@@ -7,11 +7,12 @@ use App\Models\User;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class PaymentSubmissionProofController extends Controller
 {
-    public function show(Request $request, PaymentSubmission $paymentSubmission): StreamedResponse
+    public function show(Request $request, PaymentSubmission $paymentSubmission): StreamedResponse|BinaryFileResponse
     {
         $user = $request->user();
 
@@ -26,6 +27,13 @@ class PaymentSubmissionProofController extends Controller
 
         /** @var FilesystemAdapter $disk */
         $disk = Storage::disk('local');
+
+        if ($request->boolean('inline')) {
+            return response()->file($disk->path($paymentSubmission->path), [
+                'Content-Type' => $paymentSubmission->mime_type,
+                'Content-Disposition' => 'inline; filename="'.$paymentSubmission->original_name.'"',
+            ]);
+        }
 
         return $disk->download(
             $paymentSubmission->path,

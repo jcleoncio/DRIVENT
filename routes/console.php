@@ -11,4 +11,5 @@ Artisan::command('inspire', function () {
 
 Schedule::call(fn () => app(ReservationWorkflowService::class)->processScheduledTransitions())
     ->everyMinute()
+    ->name('reservation-scheduled-transitions')
     ->withoutOverlapping(5);

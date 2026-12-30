@@ -1,44 +1,45 @@
-import { Link, usePage } from '@inertiajs/react';
+import { Link } from '@inertiajs/react';
+import AppLogoIcon from '@/components/app-logo-icon';
+import { Button } from '@/components/ui/button';
 import { dashboard, home, login, register } from '@/routes';
 import { index as vehiclesIndex } from '@/routes/vehicles';
-import type { Auth } from '@/types';
 
 export default function PublicCatalogHeader({
     isAuthenticated,
-    hideForStaffAndAdmin = false,
+    hideWhenAuthenticated = false,
 }: {
     isAuthenticated: boolean;
-    hideForStaffAndAdmin?: boolean;
+    hideWhenAuthenticated?: boolean;
 }) {
-    const { auth } = usePage<{ auth: Auth }>().props;
-    const hasStaffNavigation = auth.user?.roles?.some((role) => ['staff', 'admin'].includes(role)) ?? false;
-
-    if (hideForStaffAndAdmin && hasStaffNavigation) {
+    if (hideWhenAuthenticated && isAuthenticated) {
         return null;
     }
 
     return (
-        <header className="border-b bg-background">
-            <nav className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8">
-                <Link href={home()} className="text-lg font-bold tracking-tight">
-                    Drivent
+        <header className="sticky top-0 z-30 border-b bg-background/85 backdrop-blur-md">
+            <nav className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
+                <Link href={home()} className="flex items-center gap-2.5">
+                    <AppLogoIcon className="size-8" />
+                    <span className="text-base font-semibold tracking-tight">
+                        Drivent
+                    </span>
                 </Link>
-                <div className="flex items-center gap-3 text-sm">
-                    <Link href={vehiclesIndex()} className="text-muted-foreground hover:text-foreground">
-                        Browse cars
-                    </Link>
+                <div className="flex items-center gap-2 text-sm sm:gap-3">
+                    <Button asChild variant="ghost" size="sm">
+                        <Link href={vehiclesIndex()}>Browse cars</Link>
+                    </Button>
                     {isAuthenticated ? (
-                        <Link href={dashboard()} className="rounded-md border px-3 py-2 hover:bg-muted">
-                            Dashboard
-                        </Link>
+                        <Button asChild variant="outline" size="sm">
+                            <Link href={dashboard()}>Dashboard</Link>
+                        </Button>
                     ) : (
                         <>
-                            <Link href={login()} className="text-muted-foreground hover:text-foreground">
-                                Log in
-                            </Link>
-                            <Link href={register()} className="rounded-md border px-3 py-2 hover:bg-muted">
-                                Create account
-                            </Link>
+                            <Button asChild variant="ghost" size="sm">
+                                <Link href={login()}>Log in</Link>
+                            </Button>
+                            <Button asChild size="sm">
+                                <Link href={register()}>Create account</Link>
+                            </Button>
                         </>
                     )}
                 </div>

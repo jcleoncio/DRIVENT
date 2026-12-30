@@ -1,6 +1,20 @@
 import { Head, Link } from '@inertiajs/react';
+import { ArrowRight, CalendarDays, Compass } from 'lucide-react';
 import { show as showReservation } from '@/actions/App/Http/Controllers/Customer/ReservationController';
+import { EmptyState } from '@/components/empty-state';
+import { PageHeader } from '@/components/page-header';
+import { StatusBadge } from '@/components/status-badge';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from '@/components/ui/table';
+import { index as vehiclesIndex } from '@/routes/vehicles';
 
 type ReservationSummary = {
     id: number;
@@ -21,63 +35,166 @@ type Paginator<T> = {
     links: { url: string | null; label: string; active: boolean }[];
 };
 
-export default function ReservationsIndex({ reservations }: { reservations: Paginator<ReservationSummary> }) {
+const peso = new Intl.NumberFormat('en-PH', {
+    style: 'currency',
+    currency: 'PHP',
+});
+
+function formatDateTime(value: string): string {
+    return new Intl.DateTimeFormat(undefined, {
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+    }).format(new Date(value.replace(' ', 'T')));
+}
+
+export default function ReservationsIndex({
+    reservations,
+}: {
+    reservations: Paginator<ReservationSummary>;
+}) {
     return (
         <>
             <Head title="My reservations" />
-            <main className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-6">
-                <header className="flex flex-col gap-2">
-                    <h1 className="text-3xl font-semibold tracking-tight">My reservations</h1>
-                    <p className="text-muted-foreground">Review your booking requests and reservation status.</p>
-                </header>
 
-                {reservations.data.length === 0 ? (
-                    <p className="rounded-xl border p-8 text-center text-muted-foreground">
-                        You have no reservations yet.
-                    </p>
-                ) : (
-                    <div className="grid gap-4">
-                        {reservations.data.map((reservation) => (
-                            <Link key={reservation.id} href={showReservation.url(reservation.id)}>
-                                <Card className="transition-colors hover:bg-muted/40">
-                                    <CardContent className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
-                                        <div className="grid gap-1">
-                                            <h2 className="font-semibold">
-                                                {reservation.vehicle.year} {reservation.vehicle.name}
-                                            </h2>
-                                            <p className="text-sm text-muted-foreground">
-                                                {reservation.vehicle.make} {reservation.vehicle.model}
-                                            </p>
-                                            <p className="text-sm">
-                                                {reservation.pickup_at} – {reservation.expected_return_at}
-                                            </p>
-                                        </div>
-                                        <div className="flex items-center justify-between gap-4 sm:flex-col sm:items-end">
-                                            <span className="rounded-full bg-muted px-3 py-1 text-sm capitalize">
-                                                {reservation.status.replaceAll('_', ' ')}
-                                            </span>
-                                            <span className="font-medium">PHP {reservation.rental_fee}</span>
-                                        </div>
-                                    </CardContent>
-                                </Card>
+            <main className="flex flex-1 flex-col gap-6 p-4 md:p-6">
+                <PageHeader
+                    title="My Reservations"
+                    description="Track booking approvals, submit down-payment receipts, and view trip status."
+                    actions={
+                        <Button asChild size="sm">
+                            <Link href={vehiclesIndex()}>
+                                <Compass className="mr-1.5 size-4" />
+                                Browse cars
                             </Link>
-                        ))}
-                    </div>
+                        </Button>
+                    }
+                />
+
+                <Card>
+                    <CardContent className="pt-6">
+                        {reservations.data.length > 0 ? (
+                            <Table>
+                                <TableHeader>
+                                    <TableRow>
+                                        <TableHead>ID</TableHead>
+                                        <TableHead>Vehicle</TableHead>
+                                        <TableHead>Schedule</TableHead>
+                                        <TableHead>Status</TableHead>
+                                        <TableHead className="text-right">
+                                            Rental Fee
+                                        </TableHead>
+                                        <TableHead className="text-right">
+                                            Details
+                                        </TableHead>
+                                    </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                    {reservations.data.map((reservation) => (
+                                        <TableRow key={reservation.id}>
+                                            <TableCell className="font-mono text-xs font-medium">
+                                                #{reservation.id}
+                                            </TableCell>
+                                            <TableCell>
+                                                <div className="font-medium">
+                                                    {reservation.vehicle.year}{' '}
+                                                    {reservation.vehicle.name}
+                                                </div>
+                                                <div className="text-xs text-muted-foreground">
+                                                    {reservation.vehicle.make}{' '}
+                                                    {reservation.vehicle.model}
+                                                </div>
+                                            </TableCell>
+                                            <TableCell className="text-xs text-muted-foreground tabular-nums">
+                                                <div>
+                                                    {formatDateTime(
+                                                        reservation.pickup_at,
+                                                    )}
+                                                </div>
+                                                <div>
+                                                    to{' '}
+                                                    {formatDateTime(
+                                                        reservation.expected_return_at,
+                                                    )}
+                                                </div>
+                                            </TableCell>
+                                            <TableCell>
+                                                <StatusBadge
+                                                    status={reservation.status}
+                                                />
+                                            </TableCell>
+                                            <TableCell className="text-right font-medium tabular-nums">
+                                                {peso.format(
+                                                    Number(
+                                                        reservation.rental_fee,
+                                                    ),
+                                                )}
+                                            </TableCell>
+                                            <TableCell className="text-right">
+                                                <Button
+                                                    asChild
+                                                    size="sm"
+                                                    variant="outline"
+                                                >
+                                                    <Link
+                                                        href={showReservation.url(
+                                                            reservation.id,
+                                                        )}
+                                                    >
+                                                        View
+                                                        <ArrowRight className="ml-1.5 size-3.5" />
+                                                    </Link>
+                                                </Button>
+                                            </TableCell>
+                                        </TableRow>
+                                    ))}
+                                </TableBody>
+                            </Table>
+                        ) : (
+                            <EmptyState
+                                icon={CalendarDays}
+                                title="You have no reservations yet"
+                                description="Browse our fleet to request your first self-drive vehicle."
+                                action={
+                                    <Button asChild size="sm">
+                                        <Link href={vehiclesIndex()}>
+                                            Browse cars
+                                        </Link>
+                                    </Button>
+                                }
+                            />
+                        )}
+                    </CardContent>
+                </Card>
+
+                {reservations.links.length > 3 && (
+                    <nav
+                        className="flex flex-wrap gap-1.5"
+                        aria-label="Reservation pages"
+                    >
+                        {reservations.links.map((link, index) =>
+                            link.url ? (
+                                <Button
+                                    key={`${link.label}-${index}`}
+                                    asChild
+                                    size="sm"
+                                    variant={
+                                        link.active ? 'default' : 'outline'
+                                    }
+                                >
+                                    <Link
+                                        href={link.url}
+                                        preserveScroll
+                                        dangerouslySetInnerHTML={{
+                                            __html: link.label,
+                                        }}
+                                    />
+                                </Button>
+                            ) : null,
+                        )}
+                    </nav>
                 )}
-
-                <nav className="flex flex-wrap gap-2" aria-label="Reservation pages">
-                    {reservations.links.map((link, index) =>
-                        link.url ? (
-                            <Link
-                                key={`${link.label}-${index}`}
-                                href={link.url}
-                                className={`rounded-md border px-3 py-1.5 text-sm ${link.active ? 'bg-primary text-primary-foreground' : 'bg-background hover:bg-muted'}`}
-                            >
-                                {link.label.replace(/&laquo;|&raquo;/g, '')}
-                            </Link>
-                        ) : null,
-                    )}
-                </nav>
             </main>
         </>
     );

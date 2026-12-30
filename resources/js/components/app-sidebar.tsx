@@ -4,6 +4,7 @@ import {
     CarFront,
     ChartNoAxesCombined,
     ClipboardList,
+    Compass,
     LayoutGrid,
     Settings2,
     ShieldCheck,
@@ -23,92 +24,98 @@ import {
     SidebarMenuButton,
     SidebarMenuItem,
 } from '@/components/ui/sidebar';
-import { dashboard } from '@/routes';
-import { index as staffAccounts } from '@/routes/admin/staff-accounts';
+import { edit as rentalSettingsEdit } from '@/actions/App/Http/Controllers/Admin/RentalSettingsController';
 import { index as adminReports } from '@/actions/App/Http/Controllers/Admin/ReportController';
-import { edit as rentalSettings } from '@/actions/App/Http/Controllers/Admin/RentalSettingsController';
-import { dashboard as staffDashboard } from '@/routes/staff';
+import { dashboard } from '@/routes';
+import { index as categoriesIndex } from '@/routes/admin/categories';
+import { index as staffAccounts } from '@/routes/admin/staff-accounts';
+import { index as adminVehiclesIndex } from '@/routes/admin/vehicles';
 import { index as customerReservations } from '@/routes/customer/reservations';
+import { dashboard as staffDashboard } from '@/routes/staff';
 import { index as staffReservations } from '@/routes/staff/reservations';
 import { index as vehiclesIndex } from '@/routes/vehicles';
-import { index as adminVehiclesIndex } from '@/routes/admin/vehicles';
-import { index as categoriesIndex } from '@/routes/admin/categories';
-import type { Auth } from '@/types';
-import type { NavItem } from '@/types';
-
-const mainNavItems: NavItem[] = [
-    {
-        title: 'Dashboard',
-        href: dashboard(),
-        icon: LayoutGrid,
-    },
-];
+import type { Auth, NavItem } from '@/types';
 
 const footerNavItems: NavItem[] = [];
 
 export function AppSidebar() {
     const { auth } = usePage<{ auth: Auth }>().props;
     const roles = auth.user.roles ?? [];
-    const roleNavItems: NavItem[] = [];
+    const isStaffOrAdmin = roles.includes('staff') || roles.includes('admin');
+    const isCustomer = roles.includes('customer');
+    const isAdmin = roles.includes('admin');
 
-    if (roles.includes('staff') || roles.includes('admin')) {
-        roleNavItems.push({
-            title: 'Staff dashboard',
-            href: staffDashboard(),
-            icon: ShieldCheck,
-        });
-        roleNavItems.push({
-            title: 'Vehicles',
+    const overviewItems: NavItem[] = [
+        {
+            title: 'Dashboard',
+            href: dashboard(),
+            icon: LayoutGrid,
+        },
+        {
+            title: 'Public catalog',
             href: vehiclesIndex(),
-            icon: CarFront,
-        });
-        roleNavItems.push({
-            title: 'Reservations',
-            href: staffReservations(),
-            icon: ClipboardList,
-        });
-    }
+            icon: Compass,
+        },
+    ];
 
-    if (roles.includes('customer')) {
-        roleNavItems.push({
-            title: 'Browse cars',
-            href: vehiclesIndex(),
-            icon: CarFront,
-        });
-        roleNavItems.push({
-            title: 'My reservations',
-            href: customerReservations(),
-            icon: CalendarDays,
-        });
-    }
+    const operationsItems: NavItem[] = isStaffOrAdmin
+        ? [
+              ...(!isAdmin
+                  ? [
+                        {
+                            title: 'Staff dashboard',
+                            href: staffDashboard(),
+                            icon: ShieldCheck,
+                        },
+                    ]
+                  : []),
+              {
+                  title: 'Reservations',
+                  href: staffReservations(),
+                  icon: ClipboardList,
+              },
+          ]
+        : [];
 
-    if (roles.includes('admin')) {
-        roleNavItems.push({
-            title: 'Manage vehicles',
-            href: adminVehiclesIndex(),
-            icon: CarFront,
-        });
-        roleNavItems.push({
-            title: 'Vehicle categories',
-            href: categoriesIndex(),
-            icon: Tags,
-        });
-        roleNavItems.push({
-            title: 'Staff accounts',
-            href: staffAccounts(),
-            icon: Users,
-        });
-        roleNavItems.push({
-            title: 'Reports',
-            href: adminReports(),
-            icon: ChartNoAxesCombined,
-        });
-        roleNavItems.push({
-            title: 'Business settings',
-            href: rentalSettings(),
-            icon: Settings2,
-        });
-    }
+    const customerItems: NavItem[] = isCustomer
+        ? [
+              {
+                  title: 'My reservations',
+                  href: customerReservations(),
+                  icon: CalendarDays,
+              },
+          ]
+        : [];
+
+    const adminItems: NavItem[] = isAdmin
+        ? [
+              {
+                  title: 'Fleet vehicles',
+                  href: adminVehiclesIndex(),
+                  icon: CarFront,
+              },
+              {
+                  title: 'Vehicle categories',
+                  href: categoriesIndex(),
+                  icon: Tags,
+              },
+              {
+                  title: 'Staff accounts',
+                  href: staffAccounts(),
+                  icon: Users,
+              },
+              {
+                  title: 'Reports',
+                  href: adminReports(),
+                  icon: ChartNoAxesCombined,
+              },
+              {
+                  title: 'Business settings',
+                  href: rentalSettingsEdit(),
+                  icon: Settings2,
+              },
+          ]
+        : [];
 
     return (
         <Sidebar collapsible="icon" variant="inset">
@@ -125,7 +132,10 @@ export function AppSidebar() {
             </SidebarHeader>
 
             <SidebarContent>
-                <NavMain items={[...mainNavItems, ...roleNavItems]} />
+                <NavMain label="Overview" items={overviewItems} />
+                <NavMain label="Operations" items={operationsItems} />
+                <NavMain label="Bookings" items={customerItems} />
+                <NavMain label="Administration" items={adminItems} />
             </SidebarContent>
 
             <SidebarFooter>

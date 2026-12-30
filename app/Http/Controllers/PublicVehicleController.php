@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\VehicleCatalogSearchRequest;
 use App\Models\Vehicle;
+use App\Models\VehicleBookingBlock;
 use App\Models\VehicleCategory;
 use App\Models\VehiclePhoto;
 use App\Services\VehicleAvailabilityService;
@@ -99,8 +100,21 @@ class PublicVehicleController extends Controller
         $canBook = $user?->hasRole('customer') ?? false;
         $customerProfile = $canBook ? $user->customerProfile : null;
 
+        $bookedRanges = VehicleBookingBlock::query()
+            ->where('vehicle_id', $vehicle->id)
+            ->where('blocked_end_at', '>', now())
+            ->orderBy('blocked_start_at')
+            ->get(['blocked_start_at', 'blocked_end_at'])
+            ->map(fn (VehicleBookingBlock $block): array => [
+                'start_at' => $block->blocked_start_at->toDateTimeString(),
+                'end_at' => $block->blocked_end_at->toDateTimeString(),
+            ])
+            ->values()
+            ->all();
+
         return Inertia::render('vehicles/show', [
             'vehicle' => $this->vehicleData($vehicle),
+            'bookedRanges' => $bookedRanges,
             'filters' => $this->filterValues($filters),
             'availability' => $isAvailable,
             'isAuthenticated' => $user !== null,
@@ -127,6 +141,7 @@ class PublicVehicleController extends Controller
             'color' => $vehicle->color,
             'seats' => $vehicle->seats,
             'transmission' => $vehicle->transmission,
+            'current_mileage' => $vehicle->current_mileage,
             'daily_rate' => $vehicle->daily_rate,
             'security_deposit' => $vehicle->security_deposit,
             'category' => [

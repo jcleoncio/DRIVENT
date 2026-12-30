@@ -1,15 +1,23 @@
 import { Form, Head, Link } from '@inertiajs/react';
+import { UserPlus, Users } from 'lucide-react';
+import { useState } from 'react';
+import { toast } from 'sonner';
 import { store } from '@/actions/App/Http/Controllers/Admin/StaffAccountController';
+import { EmptyState } from '@/components/empty-state';
 import InputError from '@/components/input-error';
+import { PageHeader } from '@/components/page-header';
 import PasswordInput from '@/components/password-input';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
 import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-} from '@/components/ui/card';
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -20,6 +28,14 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from '@/components/ui/table';
 
 type Account = {
     id: number;
@@ -39,52 +55,189 @@ type Paginator<T> = {
 };
 
 export default function StaffAccounts({ users }: { users: Paginator<Account> }) {
+    const [createOpen, setCreateOpen] = useState(false);
+
     return (
         <>
             <Head title="Staff accounts" />
 
-            <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-6">
+            <main className="flex flex-1 flex-col gap-6 p-4 md:p-6">
+                <PageHeader
+                    title="Staff & Admin Accounts"
+                    description="Provision internal team accounts and review role assignments."
+                    actions={
+                        <Button size="sm" onClick={() => setCreateOpen(true)}>
+                            <UserPlus className="mr-1.5 size-4" />
+                            Create account
+                        </Button>
+                    }
+                />
+
                 <Card>
-                    <CardHeader>
-                        <CardTitle>Create staff account</CardTitle>
-                        <CardDescription>
-                            Create an account, assign its role, and send an email verification link.
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                        <Form
-                            {...store.form()}
-                            resetOnSuccess
-                            disableWhileProcessing
-                            className="grid gap-4 md:grid-cols-2"
-                        >
-                            {({ processing, errors }) => (
-                                <>
-                                    <div className="grid gap-2">
-                                        <Label htmlFor="name">Name</Label>
-                                        <Input
-                                            id="name"
-                                            name="name"
-                                            required
-                                            autoComplete="name"
-                                        />
-                                        <InputError message={errors.name} />
-                                    </div>
+                    <CardContent className="pt-6">
+                        {users.data.length > 0 ? (
+                            <Table>
+                                <TableHeader>
+                                    <TableRow>
+                                        <TableHead>Name</TableHead>
+                                        <TableHead>Email</TableHead>
+                                        <TableHead>Roles</TableHead>
+                                        <TableHead>Verification</TableHead>
+                                    </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                    {users.data.map((user) => (
+                                        <TableRow key={user.id}>
+                                            <TableCell className="font-medium">
+                                                {user.name}
+                                            </TableCell>
+                                            <TableCell className="text-muted-foreground">
+                                                {user.email}
+                                            </TableCell>
+                                            <TableCell>
+                                                <div className="flex flex-wrap gap-1.5">
+                                                    {user.roles.map((role) => (
+                                                        <Badge
+                                                            key={role}
+                                                            variant="secondary"
+                                                            className="capitalize"
+                                                        >
+                                                            {role}
+                                                        </Badge>
+                                                    ))}
+                                                </div>
+                                            </TableCell>
+                                            <TableCell>
+                                                <Badge
+                                                    variant={
+                                                        user.email_verified
+                                                            ? 'outline'
+                                                            : 'secondary'
+                                                    }
+                                                >
+                                                    {user.email_verified
+                                                        ? 'Verified'
+                                                        : 'Pending'}
+                                                </Badge>
+                                            </TableCell>
+                                        </TableRow>
+                                    ))}
+                                </TableBody>
+                            </Table>
+                        ) : (
+                            <EmptyState
+                                icon={Users}
+                                title="No staff accounts found"
+                                description="Create a staff or admin account to get started."
+                                action={
+                                    <Button
+                                        size="sm"
+                                        onClick={() => setCreateOpen(true)}
+                                    >
+                                        <UserPlus className="mr-1.5 size-4" />
+                                        Create account
+                                    </Button>
+                                }
+                            />
+                        )}
+                    </CardContent>
+                </Card>
 
-                                    <div className="grid gap-2">
-                                        <Label htmlFor="email">Email</Label>
-                                        <Input
-                                            id="email"
-                                            name="email"
-                                            type="email"
-                                            required
-                                            autoComplete="email"
+                {users.links.length > 3 && (
+                    <nav
+                        className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground"
+                        aria-label="Staff pagination"
+                    >
+                        <p>
+                            Showing {users.from ?? 0}–{users.to ?? 0} of{' '}
+                            {users.total} accounts
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                            {users.links.map((link, index) =>
+                                link.url ? (
+                                    <Button
+                                        key={index}
+                                        asChild
+                                        size="sm"
+                                        variant={
+                                            link.active ? 'default' : 'outline'
+                                        }
+                                    >
+                                        <Link
+                                            href={link.url}
+                                            preserveScroll
+                                            dangerouslySetInnerHTML={{
+                                                __html: link.label,
+                                            }}
                                         />
-                                        <InputError message={errors.email} />
-                                    </div>
+                                    </Button>
+                                ) : (
+                                    <Button
+                                        key={index}
+                                        size="sm"
+                                        variant="outline"
+                                        disabled
+                                        dangerouslySetInnerHTML={{
+                                            __html: link.label,
+                                        }}
+                                    />
+                                ),
+                            )}
+                        </div>
+                    </nav>
+                )}
+            </main>
 
-                                    <div className="grid gap-2">
-                                        <Label htmlFor="password">Password</Label>
+            <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+                <DialogContent className="sm:max-w-lg">
+                    <DialogHeader>
+                        <DialogTitle>Create staff account</DialogTitle>
+                        <DialogDescription>
+                            Create an account, assign its role, and send an
+                            email verification link.
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    <Form
+                        {...store.form()}
+                        resetOnSuccess
+                        disableWhileProcessing
+                        onSuccess={() => {
+                            setCreateOpen(false);
+                            toast.success('Staff account created.');
+                        }}
+                        className="grid gap-4 py-2"
+                    >
+                        {({ processing, errors }) => (
+                            <>
+                                <div className="grid gap-1.5">
+                                    <Label htmlFor="name">Name</Label>
+                                    <Input
+                                        id="name"
+                                        name="name"
+                                        required
+                                        autoComplete="name"
+                                    />
+                                    <InputError message={errors.name} />
+                                </div>
+
+                                <div className="grid gap-1.5">
+                                    <Label htmlFor="email">Email</Label>
+                                    <Input
+                                        id="email"
+                                        name="email"
+                                        type="email"
+                                        required
+                                        autoComplete="email"
+                                    />
+                                    <InputError message={errors.email} />
+                                </div>
+
+                                <div className="grid gap-4 sm:grid-cols-2">
+                                    <div className="grid gap-1.5">
+                                        <Label htmlFor="password">
+                                            Password
+                                        </Label>
                                         <PasswordInput
                                             id="password"
                                             name="password"
@@ -94,7 +247,7 @@ export default function StaffAccounts({ users }: { users: Paginator<Account> }) 
                                         <InputError message={errors.password} />
                                     </div>
 
-                                    <div className="grid gap-2">
+                                    <div className="grid gap-1.5">
                                         <Label htmlFor="password_confirmation">
                                             Confirm password
                                         </Label>
@@ -105,110 +258,51 @@ export default function StaffAccounts({ users }: { users: Paginator<Account> }) 
                                             autoComplete="new-password"
                                         />
                                     </div>
+                                </div>
 
-                                    <div className="grid gap-2">
-                                        <Label htmlFor="role">Role</Label>
-                                        <Select name="role" defaultValue="staff">
-                                            <SelectTrigger
-                                                id="role"
-                                                className="w-full"
-                                            >
-                                                <SelectValue />
-                                            </SelectTrigger>
-                                            <SelectContent>
-                                                <SelectItem value="staff">
-                                                    Staff
-                                                </SelectItem>
-                                                <SelectItem value="admin">
-                                                    Admin
-                                                </SelectItem>
-                                            </SelectContent>
-                                        </Select>
-                                        <InputError message={errors.role} />
-                                    </div>
+                                <div className="grid gap-1.5">
+                                    <Label htmlFor="role">Role</Label>
+                                    <Select name="role" defaultValue="staff">
+                                        <SelectTrigger
+                                            id="role"
+                                            className="w-full"
+                                        >
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="staff">
+                                                Staff
+                                            </SelectItem>
+                                            <SelectItem value="admin">
+                                                Admin
+                                            </SelectItem>
+                                        </SelectContent>
+                                    </Select>
+                                    <InputError message={errors.role} />
+                                </div>
 
-                                    <div className="flex items-end">
-                                        <Button
-                                            type="submit"
-                                            disabled={processing}
-                                            data-test="create-staff-account"
-                                        >
-                                            {processing && <Spinner />}
-                                            Create account
-                                        </Button>
-                                    </div>
-                                </>
-                            )}
-                        </Form>
-                    </CardContent>
-                </Card>
-
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Staff and admin accounts</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <div className="overflow-x-auto">
-                            <table className="w-full text-sm">
-                                <thead className="border-b text-left">
-                                    <tr>
-                                        <th className="py-3 pr-4">Name</th>
-                                        <th className="py-3 pr-4">Email</th>
-                                        <th className="py-3">Roles</th>
-                                        <th className="py-3">Verification</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {users.data.map((user) => (
-                                        <tr
-                                            key={user.id}
-                                            className="border-b last:border-0"
-                                        >
-                                            <td className="py-3 pr-4">
-                                                {user.name}
-                                            </td>
-                                            <td className="py-3 pr-4">
-                                                {user.email}
-                                            </td>
-                                            <td className="py-3">
-                                                {user.roles.join(', ') || 'None'}
-                                            </td>
-                                            <td className="py-3">
-                                                {user.email_verified ? 'Verified' : 'Pending'}
-                                            </td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
-                        <nav
-                            className="mt-4 flex flex-wrap items-center justify-between gap-3"
-                            aria-label="Staff account pages"
-                        >
-                            <p className="text-sm text-muted-foreground">
-                                Showing {users.from ?? 0}–{users.to ?? 0} of {users.total}
-                            </p>
-                            <div className="flex flex-wrap gap-2">
-                                {users.links.map((link, index) =>
-                                    link.url ? (
-                                        <Link
-                                            key={`${link.label}-${index}`}
-                                            href={link.url}
-                                            className={`rounded-md border px-3 py-1.5 text-sm ${link.active ? 'bg-primary text-primary-foreground' : 'bg-background'}`}
-                                        >
-                                            {link.label.replace(/&laquo;|&raquo;/g, '')}
-                                        </Link>
-                                    ) : null,
-                                )}
-                            </div>
-                        </nav>
-                    </CardContent>
-                </Card>
-            </div>
+                                <DialogFooter className="pt-2">
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        onClick={() => setCreateOpen(false)}
+                                    >
+                                        Cancel
+                                    </Button>
+                                    <Button
+                                        type="submit"
+                                        disabled={processing}
+                                        data-test="create-staff-account"
+                                    >
+                                        {processing && <Spinner />}
+                                        Create account
+                                    </Button>
+                                </DialogFooter>
+                            </>
+                        )}
+                    </Form>
+                </DialogContent>
+            </Dialog>
         </>
     );
 }
-
-StaffAccounts.layout = {
-    title: 'Staff accounts',
-};

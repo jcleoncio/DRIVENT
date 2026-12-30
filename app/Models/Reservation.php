@@ -141,4 +141,9 @@ class Reservation extends Model
     {
         return $this->hasMany(DepositDeduction::class);
     }
+
+    public function messages(): HasMany
+    {
+        return $this->hasMany(ReservationMessage::class);
+    }
 }

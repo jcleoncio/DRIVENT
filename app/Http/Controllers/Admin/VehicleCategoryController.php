@@ -38,6 +38,10 @@ class VehicleCategoryController extends Controller
     {
         $category = VehicleCategory::create($this->validatedAttributes($request));
 
+        if ($request->boolean('_modal')) {
+            return back()->with('success', 'Vehicle category created.');
+        }
+
         return to_route('admin.categories.edit', $category)
             ->with('success', 'Vehicle category created.');
     }
@@ -52,6 +56,10 @@ class VehicleCategoryController extends Controller
     public function update(Request $request, VehicleCategory $category): RedirectResponse
     {
         $category->update($this->validatedAttributes($request, $category));
+
+        if ($request->boolean('_modal')) {
+            return back()->with('success', 'Vehicle category updated.');
+        }
 
         return to_route('admin.categories.edit', $category)
             ->with('success', 'Vehicle category updated.');
