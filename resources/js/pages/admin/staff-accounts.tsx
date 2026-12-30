@@ -255,8 +255,8 @@ export default function StaffAccounts({
                 </div>
 
                 {/* Search, Filter & Sort Toolbar */}
-                <Card>
-                    <CardContent className="pt-6">
+                <Card className="py-4">
+                    <CardContent>
                         <form
                             onSubmit={handleSearchSubmit}
                             className="grid gap-3 md:grid-cols-[2fr_1fr_1fr_1fr_auto]"
@@ -279,7 +279,10 @@ export default function StaffAccounts({
                                     applyFilters({ role: value });
                                 }}
                             >
-                                <SelectTrigger aria-label="Filter by role">
+                                <SelectTrigger
+                                    className="w-full"
+                                    aria-label="Filter by role"
+                                >
                                     <SelectValue placeholder="All roles" />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -301,7 +304,10 @@ export default function StaffAccounts({
                                     applyFilters({ status: value });
                                 }}
                             >
-                                <SelectTrigger aria-label="Filter by status">
+                                <SelectTrigger
+                                    className="w-full"
+                                    aria-label="Filter by status"
+                                >
                                     <SelectValue placeholder="All statuses" />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -324,7 +330,10 @@ export default function StaffAccounts({
                                     applyFilters({ sort: value });
                                 }}
                             >
-                                <SelectTrigger aria-label="Sort users">
+                                <SelectTrigger
+                                    className="w-full"
+                                    aria-label="Sort users"
+                                >
                                     <SelectValue placeholder="Sort by" />
                                 </SelectTrigger>
                                 <SelectContent>

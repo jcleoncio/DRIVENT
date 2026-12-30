@@ -354,8 +354,8 @@ export default function VehicleManagementIndex({
                     }
                 />
 
-                <Card>
-                    <CardContent className="pt-6">
+                <Card className="py-4">
+                    <CardContent>
                         <form
                             onSubmit={submitVehicleFilters}
                             className="grid gap-3 md:grid-cols-[2fr_1fr_1fr_auto]"
@@ -376,7 +376,10 @@ export default function VehicleManagementIndex({
                                 value={categoryFilter}
                                 onValueChange={setCategoryFilter}
                             >
-                                <SelectTrigger aria-label="Filter by category">
+                                <SelectTrigger
+                                    className="w-full"
+                                    aria-label="Filter by category"
+                                >
                                     <SelectValue placeholder="All categories" />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -397,7 +400,10 @@ export default function VehicleManagementIndex({
                                 value={statusFilter}
                                 onValueChange={setStatusFilter}
                             >
-                                <SelectTrigger aria-label="Filter by status">
+                                <SelectTrigger
+                                    className="w-full"
+                                    aria-label="Filter by status"
+                                >
                                     <SelectValue placeholder="All statuses" />
                                 </SelectTrigger>
                                 <SelectContent>

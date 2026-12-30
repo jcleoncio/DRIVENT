@@ -100,8 +100,8 @@ export default function VehiclesIndex({
                     description="Filter by category, transmission, budget, or travel dates to check live availability."
                 />
 
-                <Card>
-                    <CardContent className="pt-6">
+                <Card className="py-5">
+                    <CardContent>
                         <form
                             onSubmit={submitFilters}
                             className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
@@ -128,7 +128,10 @@ export default function VehiclesIndex({
                                     value={categoryId}
                                     onValueChange={setCategoryId}
                                 >
-                                    <SelectTrigger id="category_id">
+                                    <SelectTrigger
+                                        id="category_id"
+                                        className="w-full"
+                                    >
                                         <SelectValue placeholder="All categories" />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -155,7 +158,10 @@ export default function VehiclesIndex({
                                     value={transmission}
                                     onValueChange={setTransmission}
                                 >
-                                    <SelectTrigger id="transmission">
+                                    <SelectTrigger
+                                        id="transmission"
+                                        className="w-full"
+                                    >
                                         <SelectValue placeholder="Any transmission" />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -263,8 +269,7 @@ export default function VehiclesIndex({
                                 )}
                             </div>
 
-                            <div className="flex flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-4">
-                                <Button type="submit">Search cars</Button>
+                            <div className="flex flex-wrap items-center justify-end gap-2 sm:col-span-2 lg:col-span-4">
                                 <Button
                                     type="button"
                                     variant="ghost"
@@ -273,6 +278,7 @@ export default function VehiclesIndex({
                                     <RotateCcw className="mr-1.5 size-3.5" />
                                     Reset filters
                                 </Button>
+                                <Button type="submit">Search cars</Button>
                             </div>
                         </form>
                     </CardContent>
