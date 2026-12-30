@@ -1,82 +1,74 @@
 # Drivent UI Overhaul Summary
 
-This document summarizes the UI modernization completed across **Phases 1–5**, the libraries and packages used, and final production-readiness notes.
+This document summarizes the completed UI modernization across **Phases 1–5** and all post-phase polish & feature revisions, including the libraries and packages used.
 
 ---
 
-## Completed Phases (Phases 1–5)
+## Completed Phases & Revisions
 
-### Phase 1 — Design System, Shared UI Primitives & App Shell
-* **Monochrome Minimalist Theme (`resources/css/app.css`)**:
-  * Configured a minimalist black/white primary palette (`--primary` black in light mode, white in dark mode) with neutral slate/charcoal surfaces and semantic status/chart tokens (`--chart-1` through `--chart-5`).
-* **Shared UI & App Primitives**:
-  * `resources/js/components/ui/table.tsx` — shadcn/ui New York style data table (`Table`, `TableHeader`, `TableBody`, `TableRow`, `TableHead`, `TableCell`).
-  * `resources/js/components/ui/tabs.tsx` — Tabbed interface with `forceMount` support (`Tabs`, `TabsList`, `TabsTrigger`, `TabsContent`).
-  * `resources/js/components/ui/switch.tsx` — Accessible toggle `Switch`.
-  * `resources/js/components/ui/date-picker.tsx` — Interactive calendar `DatePicker` built on Radix `DropdownMenu`.
-  * `resources/js/components/ui/carousel.tsx` — shadcn/ui New York style `Carousel` (`CarouselContent`, `CarouselItem`, `CarouselPrevious`, `CarouselNext`, `CarouselDots`).
-  * `resources/js/components/page-header.tsx` — Standardized `PageHeader` with title, description, badge, and action slot.
-  * `resources/js/components/stat-card.tsx` — KPI `StatCard` with `tabular-nums` and semantic icon tones.
-  * `resources/js/components/status-badge.tsx` — `StatusBadge` for reservation, vehicle, and document verification statuses.
-  * `resources/js/components/empty-state.tsx` — Standardized `EmptyState` placeholder.
+### Phase 1 — Design System, Liquid Glass Theme & App Shell
+* **Monochrome Liquid Glass Theme (`resources/css/app.css`)**:
+  * Configured a minimalist black/white primary palette (`--primary` black in light mode, white in dark mode) with ambient radial background gradients and `.liquid-glass` translucent surfaces across light and dark modes.
+  * Added `@media print` rules targeting `#printable-receipt-portal` for clean `80mm` thermal/formal receipt printing.
+* **Shared UI & App Primitives (`resources/js/components/`)**:
+  * `ui/card.tsx`, `ui/dialog.tsx`, `ui/dropdown-menu.tsx`, `ui/select.tsx`, `ui/button.tsx` — Frosted `backdrop-blur` Liquid Glass surfaces, specular highlights, and crisp borders.
+  * `ui/table.tsx`, `ui/tabs.tsx`, `ui/switch.tsx`, `ui/date-picker.tsx`, `ui/carousel.tsx` — New York style shadcn/ui (Radix) primitives.
+  * `page-header.tsx`, `stat-card.tsx`, `status-badge.tsx`, `empty-state.tsx`.
 * **Navigation & Branding**:
-  * `resources/js/components/app-logo-icon.tsx` & `resources/js/components/app-logo.tsx` — Replaced the Laravel SVG/wordmark with `/drivent_lght.jpeg` (light mode) and `/drivent_drk.jpeg` (dark mode), hiding the `"Drivent"` label when the sidebar is collapsed.
-  * `resources/js/components/nav-main.tsx` & `resources/js/components/app-sidebar.tsx` — Grouped navigation into **Overview**, **Operations**, **Bookings**, and **Administration**; removed **Staff dashboard** from Admin navigation.
-  * `resources/js/components/app-sidebar-header.tsx` — Sticky backdrop-blurred header bar.
+  * `app-logo-icon.tsx` & `app-logo.tsx` — Drivent light/dark logos (`/drivent_lght.jpeg` & `/drivent_drk.jpeg`), hiding the `"Drivent"` wordmark when the sidebar is collapsed.
+  * `app-sidebar.tsx` — Role-grouped navigation (**Overview**, **Operations**, **Bookings**, **Administration**). Removed **Staff dashboard** from Admin navigation, and removed the generic **Dashboard** link for Staff-only users so **Staff dashboard** is their default landing page.
 
-### Phase 2 — Admin Workspace & Executive Dashboard
-* **Executive Admin Dashboard**:
-  * `app/Http/Controllers/DashboardController.php` & `routes/web.php` — Serves month-to-date `RentalReportService` metrics and live operational counts (`pending_approvals`, `pending_payment_proofs`, `active_rentals`, `overdue_returns`, `total_customers`) for admins.
-  * `resources/js/pages/dashboard.tsx` — Formal executive dashboard featuring an operations attention strip, 4 KPI `StatCard`s, **Recharts** visualizations (Revenue Breakdown `BarChart`, Reservation Activity `BarChart`, Fleet Status `PieChart` donut + capacity bar), and a Recent Reservations `Table`.
-* **Modal-Driven Admin CRUD**:
-  * `app/Http/Controllers/VehicleController.php` & `app/Http/Controllers/Admin/VehicleCategoryController.php` — Added `_modal` redirect handling so modal form submissions stay on the index page with toast feedback.
-  * `resources/js/pages/admin/vehicles/index.tsx` — Table-based fleet directory with Radix `Select` filters and `Dialog` modals for **Add Vehicle**, **Edit Vehicle** (including photo upload, sort order, and photo deletion), and **Remove Vehicle**.
-  * `resources/js/pages/admin/categories/index.tsx` — Table-based category list with `Dialog` modals for **Add**, **Edit**, and **Remove**.
-  * `resources/js/pages/admin/staff-accounts.tsx` — Staff & admin directory `Table` with a **Create Account** `Dialog` modal.
+### Phase 2 — Admin Workspace, Executive Dashboard & User Management
+* **Executive Admin Dashboard (`app/Http/Controllers/DashboardController.php`, `resources/js/pages/dashboard.tsx`)**:
+  * Month-to-date `RentalReportService` KPIs, live operational counts, **Recharts** visualizations (Revenue Breakdown `BarChart`, Reservation Activity `BarChart`, Fleet Status `PieChart` donut + capacity bar), and Recent Reservations `Table`.
+* **Modal-Driven Fleet & Category CRUD**:
+  * `admin/vehicles/index.tsx` — Table-based fleet directory with compact filter bar, `Dialog` modals for Add/Edit/Remove, and **drag-and-drop photo reordering** (`reorderPhotos`).
+  * `admin/categories/index.tsx` — Table-based category list with Add/Edit/Remove `Dialog` modals.
+* **User Account Management (`app/Http/Controllers/Admin/StaffAccountController.php`, `resources/js/pages/admin/staff-accounts.tsx`)**:
+  * Expanded to manage **all users** (`admin`, `staff`, `customer`) with role counts, search (name/email/phone), role filter, status filter (`active`/`deactivated`), sorting, and `DropdownMenu` actions (**Reset password**, **Deactivate / Reactivate**, **Delete account**) in `Dialog` modals.
 * **Reports & Business Settings**:
-  * `resources/js/pages/admin/reports.tsx` — Upgraded with `DatePicker` range filters, CSV export, `StatCard`s, Recharts charts, and `Table` views.
-  * `resources/js/pages/admin/settings.tsx` — Organized into **Booking & Late Rules** and **Payment Channels** tabs with `Switch` toggles for GCash and Bank Transfer.
+  * `admin/reports.tsx` — `DatePicker` range filters, CSV export, `StatCard`s, Recharts charts, and `Table` views.
+  * `admin/settings.tsx` & `resources/js/lib/extract-qr-image.ts` — Tabbed settings with `Switch` toggles and **QR-only image upload** for GCash and BPI (automatically detects and crops out surrounding screenshots/logos using `jsQR`).
 
 ### Phase 3 — Staff Operations Workspace
-* `resources/js/pages/staff/dashboard.tsx` — Minimalist operations dashboard with `StatCard`s and upcoming pickup/return schedules.
-* `resources/js/pages/staff/reservations/index.tsx` — shadcn/ui `Table` queue with Radix `Select` status filtering and `StatusBadge`s.
-* `resources/js/pages/staff/reservations/show.tsx` — Tabbed reservation workspace (**Overview & Documents**, **Payments & Proofs**, **Inspections & Charges**, **Status History**) with all operational forms converted into `Dialog` modals (Approve, Reject, Verify/Reject Document, Verify/Reject Payment Proof, Record Payment/Refund, Record Pickup, Record Return, Collect Charges, Replace Vehicle, Cancel by Business).
+* `staff/dashboard.tsx` — Default landing page for staff with `StatCard`s and upcoming pickup/return schedules.
+* `staff/reservations/index.tsx` — shadcn/ui `Table` queue with Radix `Select` status filtering and `StatusBadge`s.
+* `staff/reservations/show.tsx` — Tabbed reservation workspace (**Overview & Documents**, **Payments & Proofs**, **Inspections & Charges**, **Status History**, **Messages**) with:
+  * All operational forms in `Dialog` modals (Approve, Reject, Verify/Reject Document, Verify/Reject Payment Proof, Record Payment/Refund, Record Pickup with `current_mileage` pre-fill, Record Return, Collect Charges, Replace Vehicle, Cancel by Business).
+  * **Inline File Preview** (`?inline=1`) modal for IDs, receipts, and inspection photos.
+  * **Download All (ZIP)** archive button (`GET /staff/reservations/{reservation}/archive`).
+  * **Formal Printable Receipt** (`80mm` receipt modal using a `document.body` portal).
+  * **Customer–Staff Messaging** thread.
 
 ### Phase 4 — Public Catalog & Customer Portal
-* `resources/js/components/public-catalog-header.tsx` — Updated with Drivent light/dark logos and sticky backdrop-blurred navigation.
-* `resources/js/pages/welcome.tsx` — Minimalist hero with value-proposition highlights and featured vehicles grid.
-* `resources/js/components/public-vehicle-card.tsx` — Modern vehicle card with category badge, hover zoom, specs, and `tabular-nums` rate.
-* `resources/js/pages/vehicles/index.tsx` — Catalog filter panel with Radix `Select` dropdowns, `EmptyState`, and shadcn/ui pagination.
-* `resources/js/pages/vehicles/show.tsx` — Photo gallery (automatically switches to a `Carousel` when 3+ photos exist), specification cards, sticky pricing card, and **Request this car** `Dialog` modal for reservation submission and document uploads.
-* `resources/js/pages/reservations/index.tsx` — Customer reservations `Table` with `StatusBadge`s and `EmptyState`.
-* `resources/js/pages/reservations/show.tsx` — 5-step workflow progress bar (`Pending → Down payment → Confirmed → Active → Completed`), KPI cards, transfer instructions with QR preview, Payment History `Table`, and `Dialog` modals for **Submit payment proof** and **Cancel reservation**.
+* `public-catalog-header.tsx` — Hidden when authenticated (`hideWhenAuthenticated`) so logged-in users don't see redundant public nav buttons.
+* `welcome.tsx` — Hero section featuring `/dvbg.mp4` video background with dark gradient scrim and featured vehicles grid.
+* `public-vehicle-card.tsx` — Auto-cycling photo carousel (every 3.5s) with indicator dots and `current_mileage` display.
+* `vehicles/index.tsx` — Compact filter bar with full-width Radix `Select` dropdowns, `EmptyState`, and pagination.
+* `vehicles/show.tsx` — 3+ photo `Carousel`, `current_mileage` display, **Reserved & Unavailable Windows** schedule from `vehicle_booking_blocks`, real-time date-conflict blocking, and **Request this car** `Dialog` modal.
+* `reservations/index.tsx` & `reservations/show.tsx` — 5-step progress tracker, GCash (`/gcash.jpg`) & BPI (`/bpi.jpg`) dark-gradient payment cards, **Submit payment proof** modal, **Cancel reservation** modal, **Request vehicle change** modal, and **Messages with Staff** conversation box.
 
-### Phase 5 — Auth, Account Settings & Final Polish
-* `resources/js/layouts/auth/auth-simple-layout.tsx` & `resources/js/layouts/auth/auth-card-layout.tsx` — Updated with the Drivent light/dark logo mark (`drivent_lght.jpeg` / `drivent_drk.jpeg`) and minimalist card framing.
-* `resources/js/pages/settings/profile.tsx` — Added `Sonner` toast feedback on profile save.
+### Phase 5 — Auth & Account Settings
+* `layouts/auth/auth-simple-layout.tsx` — Centered 2-column card with `/dvbg.mp4` video, Drivent logo, and slogan on the left; auth form on the right.
+* `components/auth-credentials-card.tsx`, `pages/auth/login.tsx`, `pages/auth/register.tsx` — Smooth sliding pill toggle between **Log in** and **Sign up** (passkey removed).
+* `pages/settings/profile.tsx` — `Sonner` toast feedback on profile save and fixed `ProfileController::destroy()` (`Auth::logoutCurrentDevice()`).
 
 ---
 
 ## Libraries & Packages Used
 
 ### Frontend (`package.json`)
-* **Core Framework & Routing**: `react` (`^19.2.0`), `react-dom` (`^19.2.0`), `@inertiajs/react` (`^3.0.0`), `@laravel/vite-plugin-wayfinder` (`^0.1.3`), `typescript` (`^5.7.2`)
-* **UI Primitives & Styling**: `tailwindcss` (`^4.0.0`), `@tailwindcss/vite` (`^4.1.11`), `tw-animate-css` (`^1.4.0`), `class-variance-authority` (`^0.7.1`), `clsx` (`^2.1.1`), `tailwind-merge` (`^3.0.1`)
-* **Radix UI (shadcn/ui)**:
-  * `@radix-ui/react-dialog` (`^1.1.6`) — Modal dialogs
-  * `@radix-ui/react-dropdown-menu` (`^2.1.6`) — Dropdown menus & `DatePicker`
-  * `@radix-ui/react-select` (`^2.1.6`) — Accessible select dropdowns
-  * `@radix-ui/react-label` (`^2.1.2`), `@radix-ui/react-slot` (`^1.2.3`), `@radix-ui/react-separator` (`^1.1.2`), `@radix-ui/react-avatar` (`^1.1.3`), `@radix-ui/react-checkbox` (`^1.1.4`), `@radix-ui/react-collapsible` (`^1.1.3`), `@radix-ui/react-navigation-menu` (`^1.2.5`), `@radix-ui/react-tooltip` (`^1.1.8`), `@radix-ui/react-toggle` (`^1.1.2`), `@radix-ui/react-toggle-group` (`^1.1.2`)
-* **Icons, Charts & Notifications**:
-  * `lucide-react` (`^0.475.0`) — UI iconography
-  * `recharts` (`^3.11.3`) — Admin dashboard & report charts (`BarChart`, `PieChart`, `ResponsiveContainer`, `Tooltip`)
-  * `sonner` (`^2.0.0`) — Toast notifications
+* **Core**: `react` (`^19.2.0`), `react-dom` (`^19.2.0`), `@inertiajs/react` (`^3.0.0`), `@laravel/vite-plugin-wayfinder` (`^0.1.3`), `typescript` (`^5.7.2`)
+* **Styling**: `tailwindcss` (`^4.0.0`), `@tailwindcss/vite` (`^4.1.11`), `tw-animate-css` (`^1.4.0`), `class-variance-authority` (`^0.7.1`), `clsx` (`^2.1.1`), `tailwind-merge` (`^3.0.1`)
+* **Radix UI (shadcn/ui)**: `@radix-ui/react-dialog`, `@radix-ui/react-dropdown-menu`, `@radix-ui/react-select`, `@radix-ui/react-label`, `@radix-ui/react-slot`, `@radix-ui/react-separator`, `@radix-ui/react-avatar`, `@radix-ui/react-checkbox`, `@radix-ui/react-collapsible`, `@radix-ui/react-navigation-menu`, `@radix-ui/react-tooltip`, `@radix-ui/react-toggle`, `@radix-ui/react-toggle-group`
+* **Icons, Charts, QR & Notifications**: `lucide-react` (`^0.475.0`), `recharts` (`^3.11.3`), `sonner` (`^2.0.0`), `jsqr`
 
 ### Backend (`composer.json`)
 * `laravel/framework` (`^13.17`), `inertiajs/inertia-laravel` (`^3.0`), `laravel/fortify` (`^1.45.0`), `laravel/wayfinder` (`^0.1.14`), `spatie/laravel-permission` (`^8.6`)
 
 ---
 
-## Post-UI Production Readiness
-* Restore the `'verified'` email middleware in `routes/web.php` and `routes/settings.php` before production deployment.
-* Run `php artisan test` and `vendor/bin/pint --test` locally to verify all backend feature tests and PHP formatting.
+## Pre-Production Checklist
+1. Restore the `'verified'` email middleware in `routes/web.php` and `routes/settings.php`, and configure SMTP in `.env`.
+2. Run `php artisan migrate --force`, `php artisan storage:link`, `npm run build`, and `php artisan test --compact`.
+3. Configure `* * * * * php artisan schedule:run` cron per `docs/DEPLOYMENT.md`.

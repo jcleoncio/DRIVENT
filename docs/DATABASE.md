@@ -3,7 +3,7 @@
 ## Existing tables
 
 Reuse the existing `users` table and its authentication fields, including:
-- `id`, `name`, `email`, `email_verified_at`, `password`, `remember_token`, timestamps
+- `id`, `name`, `email`, `email_verified_at`, `deactivated_at` (nullable timestamp added for admin account deactivation), `password`, `remember_token`, timestamps
 - `two_factor_secret`, `two_factor_recovery_codes`, `two_factor_confirmed_at`
 - `passkeys` and the existing password-reset, session, cache, and queue tables
 
@@ -31,6 +31,7 @@ erDiagram
     USERS ||--o{ PAYMENT_SUBMISSIONS : submits
     USERS ||--o{ PAYMENT_SUBMISSIONS : reviews
     USERS ||--o{ AUDIT_LOGS : acts
+    USERS ||--o{ RESERVATION_MESSAGES : sends
 
     VEHICLE_CATEGORIES ||--o{ VEHICLES : groups
     VEHICLES ||--o{ VEHICLE_PHOTOS : has
@@ -46,6 +47,7 @@ erDiagram
     RESERVATIONS ||--o{ RESERVATION_CHARGES : has
     RESERVATIONS ||--o{ DEPOSIT_DEDUCTIONS : has
     RESERVATIONS ||--o{ RENTAL_EVENTS : has
+    RESERVATIONS ||--o{ RESERVATION_MESSAGES : has
 
     RESERVATION_CHARGES ||--o{ DEPOSIT_DEDUCTIONS : is_deducted_from
     RENTAL_EVENTS ||--o{ RENTAL_EVENT_PHOTOS : has
@@ -398,6 +400,16 @@ No separate report tables are required initially. Dashboards can aggregate `rese
 The admin report filters payment income by `payments.paid_at` and deductions by `deposit_deductions.deducted_at`. Net revenue includes down payments, balances, charge payments, and deposit deductions, then subtracts recorded down-payment refunds; security-deposit collections and security-deposit refunds are excluded. The staff dashboard summarizes current operations and upcoming pickups/returns without changing reservation history.
 
 Scheduled utilization counts overlapping rental hours for `awaiting_down_payment`, `confirmed`, `active`, and `completed` reservations, clipped to the selected date range. Its capacity denominator uses the current count of available and maintenance vehicles; historical fleet changes are not tracked. Admins can download the report aggregates as CSV.
+
+### `reservation_messages`
+
+| Column | Type | Null | Foreign key / index |
+|---|---|---:|---|
+| `id` | BIGINT UNSIGNED | No | PK |
+| `reservation_id` | BIGINT UNSIGNED | No | FK to `reservations.id`; cascade delete |
+| `sender_id` | BIGINT UNSIGNED | No | FK to `users.id`; restrict delete |
+| `body` | TEXT | No | - |
+| `created_at`, `updated_at` | DATETIME(0) | Yes | Composite `(reservation_id, created_at)` |
 
 ## MariaDB 10.4 notes
 

@@ -4,7 +4,7 @@
 Single-company, **self-drive only** car rental system with a public booking site and an internal management dashboard. It should be reusable by other rental businesses through settings. No multi-tenancy or payment gateway; transfer payments use customer-submitted proof and staff verification.
 
 ## Stack (already installed)
-Laravel 13, PHP 8.6, React + TypeScript, Inertia, Tailwind CSS, shadcn/ui, Lucide, Recharts, Pest, Spatie Laravel Permission, MariaDB 10.4 (XAMPP).
+Laravel 13, PHP 8.6, React + TypeScript, Inertia v3, Tailwind CSS v4, shadcn/ui (Radix), Lucide, Recharts, Sonner, jsQR, Pest, Spatie Laravel Permission, MariaDB 10.4 (XAMPP).
 
 ## Roles
 - **Customer:** books cars and tracks own reservations. Browsing needs no account; booking does.
@@ -52,11 +52,11 @@ Other outcomes: Rejected, Cancelled, Expired, No-show.
 - Enforce permissions on the server.
 - Log who approved, rejected, cancelled or recorded a payment.
 
-## Modules (build order)
-1. Accounts and roles
-2. Vehicles and categories
-3. Public catalog and availability search
-4. Reservations and document verification
-5. Payments and deposits
-6. Pickup and return
-7. Staff operations dashboard, admin reports and configurable booking/payment settings
+## Modules (all completed)
+1. Accounts, roles, and admin user management (search/filter/sort, password reset, deactivate/reactivate, delete)
+2. Vehicles and categories (modal CRUD + drag-and-drop photo ordering)
+3. Public catalog and availability search (auto-carousel cards, reserved date windows, conflict blocking)
+4. Reservations, document verification, and customer–staff messaging (`reservation_messages`)
+5. Payments, deposits, and QR-only auto-cropped GCash/BPI transfer instructions
+6. Pickup and return (mileage auto-update, inline file preview, ZIP archive download, formal 80mm printable receipt)
+7. Executive admin dashboard, staff operations dashboard, reports + CSV export, and configurable booking/payment settings

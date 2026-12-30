@@ -15,8 +15,8 @@ Drivent uses **Spatie Laravel Permission** (`roles`: `customer`, `staff`, `admin
 |---|---|---|
 | **Guest** (not logged in) | Browse the landing page (`/`), search the public catalog (`/vehicles`), and view vehicle specs & availability (`/vehicles/{id}`). Cannot book until signed in. | `/` and `/vehicles` |
 | **Customer** | Submit reservation requests with ID/license uploads, track bookings (`/my/reservations`), upload down-payment transfer receipts, and cancel reservations. | `/my/reservations` |
-| **Staff** | View daily operations (`/staff/dashboard`), manage the reservation queue (`/staff/reservations`), verify/reject customer IDs, approve/reject bookings, verify transfer proofs, record cash/bank payments, handle pickup & return inspections, record extra charges, replace vehicles, and cancel by business. | `/staff/dashboard` |
-| **Admin** | Everything Staff can do, plus: Executive Dashboard (`/dashboard`), Financial & Utilization Reports (`/admin/reports`), Fleet & Category management (`/admin/vehicles`, `/admin/categories`), Staff account provisioning (`/admin/staff-accounts`), and Business Policy & Payment Channel settings (`/admin/settings`). | `/dashboard` |
+| **Staff** | Default landing is `/staff/dashboard`. Manages reservation queue (`/staff/reservations`), verifies/rejects IDs, approves/rejects bookings, verifies transfer proofs, records cash/bank payments, handles pickup & return inspections, prints receipts, downloads reservation ZIP archives, messages customers, replaces vehicles, and cancels by business. | `/staff/dashboard` |
+| **Admin** | Everything Staff can do, plus: Executive Dashboard (`/dashboard`), Financial & Utilization Reports (`/admin/reports`), Fleet & Category management (`/admin/vehicles`, `/admin/categories`), User Account Management (`/admin/staff-accounts`), and Business Policy & Payment Channel settings (`/admin/settings`). | `/dashboard` |
 
 > **Technical note:** During UI development, `'verified'` email middleware was temporarily removed from `routes/web.php` and `routes/settings.php` so you can test without an SMTP server. It should be restored before production.
 
@@ -96,17 +96,20 @@ Run through this checklist in order in your browser (using `composer run dev` or
 - [ ] **Executive Dashboard (`/dashboard`)**: Verify KPI cards, Recharts charts (Revenue Breakdown, Reservation Activity, Fleet Status), and Recent Reservations table load cleanly in both Light and Dark mode.
 - [ ] **Business Settings (`/admin/settings`)**:
   - [ ] Switch between **Booking & Late Rules** and **Payment Channels** tabs.
-  - [ ] Toggle **GCash** and/or **Bank Transfer** on, fill in account details, and save. Confirm toast notification appears.
+  - [ ] Toggle **GCash** and/or **Bank Transfer** on, fill in account details, upload a GCash/BPI QR screenshot (verify it auto-crops to QR-only preview), and save.
 - [ ] **Vehicle Categories (`/admin/categories`)**:
   - [ ] Click **Add category** → fill modal → submit → verify new row appears.
   - [ ] Click **Edit** → update rate → save.
   - [ ] Test **Remove** on an unused category.
 - [ ] **Fleet Vehicles (`/admin/vehicles`)**:
   - [ ] Click **Add vehicle** → select category (verify default rate/deposit auto-fill), upload 3+ photos, save.
-  - [ ] Click **Edit** → reorder or delete a photo, update mileage/status, save.
+  - [ ] Click **Edit** → drag-and-drop photos to reorder or delete a photo, update mileage/status, save.
   - [ ] Test Search, Category filter, and Status filter dropdowns.
-- [ ] **Staff Accounts (`/admin/staff-accounts`)**:
-  - [ ] Click **Create account** → create a `staff` user → verify it appears in the table.
+- [ ] **User Account Management (`/admin/staff-accounts`)**:
+  - [ ] Verify summary cards (`Total Users`, `Admins`, `Staff`, `Customers`, `Deactivated`).
+  - [ ] Test Search, Role filter, Status filter, and Sort dropdowns.
+  - [ ] Click **Create staff / admin** → create a `staff` user → verify it appears in the table.
+  - [ ] Test **Reset password** and **Deactivate / Reactivate** via the row action menu.
 
 ### Test 2: Public Catalog & Customer Booking
 - [ ] **Landing & Catalog (`/` and `/vehicles`)**:
@@ -122,11 +125,12 @@ Run through this checklist in order in your browser (using `composer run dev` or
 ### Test 3: Staff Verification, Approval & Down Payment
 - [ ] **Login as Staff** → check `/staff/dashboard` (verify **Requests to review** incremented).
 - [ ] Open `/staff/reservations` → filter by `Pending` → click **Manage** on the new reservation.
-- [ ] **Documents:** Download both IDs to confirm private file delivery works, then click **Verify** on each document via the modal.
+- [ ] **Documents:** Preview both IDs inline (or download / click **Download All (ZIP)**), then click **Verify** on each document via the modal.
 - [ ] **Approve:** Click **Approve** → confirm status changes to **Awaiting down payment** and `down_payment_due_at` is set.
-- [ ] **Blocking check:** Search `/vehicles` for overlapping dates — confirm the car is now **unavailable**.
-- [ ] **Customer Payment Proof:**
-  - [ ] Log back in as the **Customer** → open `/my/reservations/{id}` → confirm the 5-step progress bar is at step 2 (**Down payment**) and your configured GCash/Bank details are visible.
+- [ ] **Blocking & Reserved Windows check:** Open `/vehicles/{id}` — confirm the approved window appears under **Reserved & Unavailable Windows** and picking overlapping dates disables booking submission.
+- [ ] **Customer Payment Proof & Messaging:**
+  - [ ] Log back in as the **Customer** → open `/my/reservations/{id}` → confirm the 5-step progress bar is at step 2 (**Down payment**) and GCash/BPI branded cards display your details + cropped QR.
+  - [ ] Send a message in **Messages with Staff** (or test **Request vehicle change**).
   - [ ] Click **Submit payment proof** → choose method, enter reference, upload receipt → submit.
 - [ ] **Staff Payment Verification:**
   - [ ] As **Staff**, go to **Payments & Proofs** tab → download receipt → click **Verify** → confirm funds received.
@@ -136,7 +140,8 @@ Run through this checklist in order in your browser (using `composer run dev` or
 - [ ] **Pickup:** As **Staff**, click **Record pickup** → enter odometer, fuel level (e.g. `6/8`), condition notes, upload inspection photo, select payment methods for **Remaining balance** and **Security deposit** → submit.
   - [ ] Verify status is now **Active** and **Security Deposit Held** updates.
 - [ ] **Return:** Click **Record return** → enter higher odometer, lower fuel level (e.g. `4/8`), upload return photo, click **Add charge** (e.g. Fuel `500.00`), select deposit refund method → submit.
-  - [ ] Verify status moves to **Completed**, deposit deduction is recorded, and **Inspections & Charges** tab shows both pickup & return records + private photo downloads.
+  - [ ] Verify status moves to **Completed**, deposit deduction is recorded, and **Inspections & Charges** tab shows both pickup & return records + inline photo previews.
+  - [ ] Click **Print receipt** on the completed reservation and confirm the `80mm` formal receipt renders cleanly in print preview.
 
 ### Test 5: Edge Cases & Admin Reports
 - [ ] **Cancellation / Replacement:** Create another test booking, approve it, and test either **Replace vehicle** or **Cancel by business** as Staff.
