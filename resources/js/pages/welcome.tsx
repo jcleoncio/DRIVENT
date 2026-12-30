@@ -20,22 +20,43 @@ export default function Welcome({
             <Head title="Find your drive" />
             <PublicCatalogHeader isAuthenticated={isAuthenticated} />
             <main>
-                <section className="border-b bg-muted/30">
-                    <div className="mx-auto grid w-full max-w-7xl items-center gap-10 px-4 py-16 sm:px-6 lg:grid-cols-[1.25fr_0.75fr] lg:px-8 lg:py-20">
+                <section className="relative isolate overflow-hidden border-b bg-black text-white">
+                    <video
+                        src="/dvbg.mp4"
+                        autoPlay
+                        loop
+                        muted
+                        playsInline
+                        aria-hidden="true"
+                        className="absolute inset-0 -z-20 size-full object-cover"
+                    />
+                    <div
+                        aria-hidden="true"
+                        className="absolute inset-0 -z-10 bg-gradient-to-r from-black/85 via-black/65 to-black/45"
+                    />
+
+                    <div className="mx-auto grid w-full max-w-7xl items-center gap-10 px-4 py-20 sm:px-6 lg:grid-cols-[1.25fr_0.75fr] lg:px-8 lg:py-28">
                         <div className="flex flex-col items-start gap-5">
-                            <Badge variant="outline" className="font-mono text-xs">
+                            <Badge
+                                variant="outline"
+                                className="border-white/25 bg-white/10 font-mono text-xs text-white backdrop-blur-xs"
+                            >
                                 Self-Drive Car Rental
                             </Badge>
-                            <h1 className="max-w-2xl text-4xl font-semibold tracking-tight sm:text-5xl">
+                            <h1 className="max-w-2xl text-4xl font-semibold tracking-tight text-white sm:text-5xl">
                                 Find the right car for every road ahead.
                             </h1>
-                            <p className="max-w-xl text-base text-muted-foreground sm:text-lg">
+                            <p className="max-w-xl text-base text-white/80 sm:text-lg">
                                 Explore our fleet, compare transparent daily
                                 rates, and check real-time availability for your
                                 trip.
                             </p>
                             <div className="flex flex-wrap gap-3 pt-1">
-                                <Button asChild size="lg">
+                                <Button
+                                    asChild
+                                    size="lg"
+                                    className="bg-white text-black hover:bg-white/90"
+                                >
                                     <Link href={vehiclesIndex()}>
                                         Browse cars
                                         <ArrowRight className="ml-2 size-4" />
@@ -44,44 +65,44 @@ export default function Welcome({
                             </div>
                         </div>
 
-                        <div className="grid gap-3 rounded-2xl border bg-card p-6 shadow-xs">
-                            <div className="flex items-start gap-3 border-b pb-4">
-                                <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted">
+                        <div className="grid gap-3 rounded-2xl border border-white/15 bg-black/50 p-6 text-white shadow-lg backdrop-blur-md">
+                            <div className="flex items-start gap-3 border-b border-white/15 pb-4">
+                                <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-white/10 text-white">
                                     <CalendarCheck2 className="size-4" />
                                 </div>
                                 <div>
                                     <p className="text-sm font-semibold">
                                         Real-time availability
                                     </p>
-                                    <p className="text-xs text-muted-foreground">
+                                    <p className="text-xs text-white/70">
                                         Search by pickup and return dates with
                                         instant conflict checks.
                                     </p>
                                 </div>
                             </div>
-                            <div className="flex items-start gap-3 border-b pb-4">
-                                <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted">
+                            <div className="flex items-start gap-3 border-b border-white/15 pb-4">
+                                <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-white/10 text-white">
                                     <Wallet className="size-4" />
                                 </div>
                                 <div>
                                     <p className="text-sm font-semibold">
                                         Transparent pricing
                                     </p>
-                                    <p className="text-xs text-muted-foreground">
+                                    <p className="text-xs text-white/70">
                                         Clear daily rates, down payment, and
                                         refundable security deposit.
                                     </p>
                                 </div>
                             </div>
                             <div className="flex items-start gap-3">
-                                <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted">
+                                <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-white/10 text-white">
                                     <ShieldCheck className="size-4" />
                                 </div>
                                 <div>
                                     <p className="text-sm font-semibold">
                                         Verified handovers
                                     </p>
-                                    <p className="text-xs text-muted-foreground">
+                                    <p className="text-xs text-white/70">
                                         Documented pickup &amp; return
                                         inspections for peace of mind.
                                     </p>
