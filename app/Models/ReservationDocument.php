@@ -21,6 +21,7 @@ class ReservationDocument extends Model
         'verified_by',
         'verified_at',
         'rejection_reason',
+        'verification_note',
     ];
 
     protected function casts(): array

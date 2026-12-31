@@ -44,7 +44,7 @@ class ReservationController extends Controller
             ->where('customer_id', $request->user()->id)
             ->with([
                 'vehicle:id,name,make,model,year,current_mileage',
-                'documents:id,reservation_id,document_type,original_name,mime_type,size_bytes,verification_status,expires_at,rejection_reason',
+                'documents:id,reservation_id,document_type,original_name,mime_type,size_bytes,verification_status,expires_at,rejection_reason,verification_note',
                 'statusHistory.changedBy:id,name',
                 'payments',
                 'paymentSubmissions',
@@ -149,6 +149,8 @@ class ReservationController extends Controller
             'security_deposit_snapshot' => $reservation->security_deposit_snapshot,
             'down_payment_due_at' => $reservation->down_payment_due_at?->toDateTimeString(),
             'down_payment_paid_amount' => $workflow->downPaymentPaidAmount($reservation),
+            'balance_due_amount' => $workflow->balanceDueAmount($reservation),
+            'security_deposit_due_amount' => $workflow->securityDepositDueAmount($reservation),
             'refundable_down_payment_amount' => $workflow->refundableDownPaymentAmount($reservation),
             'created_at' => $reservation->created_at?->toDateTimeString(),
             'vehicle' => [
@@ -168,6 +170,7 @@ class ReservationController extends Controller
                 'verification_status' => $document->verification_status,
                 'expires_at' => $document->expires_at?->toDateString(),
                 'rejection_reason' => $document->rejection_reason,
+                'verification_note' => $document->verification_note,
                 'download_url' => route('reservation-documents.show', $document),
             ])->all(),
             'status_history' => $reservation->statusHistory->map(fn ($history): array => [
@@ -183,6 +186,9 @@ class ReservationController extends Controller
                 'method' => $payment->method,
                 'amount' => $payment->amount,
                 'reference' => $payment->reference,
+                'notes' => $payment->notes,
+                'proof_url' => $payment->proof_path !== null ? route('payment-proofs.show', $payment) : null,
+                'proof_mime_type' => $payment->proof_mime_type,
                 'paid_at' => $payment->paid_at->toDateTimeString(),
             ])->all(),
             'payment_submissions' => $reservation->paymentSubmissions

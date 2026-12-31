@@ -1,4 +1,4 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, usePoll } from '@inertiajs/react';
 import { ArrowRight, CalendarDays, Compass } from 'lucide-react';
 import { show as showReservation } from '@/actions/App/Http/Controllers/Customer/ReservationController';
 import { EmptyState } from '@/components/empty-state';
@@ -54,6 +54,8 @@ export default function ReservationsIndex({
 }: {
     reservations: Paginator<ReservationSummary>;
 }) {
+    usePoll(5000);
+
     return (
         <>
             <Head title="My reservations" />

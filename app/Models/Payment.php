@@ -15,6 +15,10 @@ class Payment extends Model
         'amount',
         'reference',
         'notes',
+        'proof_disk',
+        'proof_path',
+        'proof_original_name',
+        'proof_mime_type',
         'paid_at',
     ];
 

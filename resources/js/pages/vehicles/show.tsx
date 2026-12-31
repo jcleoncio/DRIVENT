@@ -45,6 +45,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
+import { validateSelectedFiles } from '@/lib/file-validation';
 import { login } from '@/routes';
 import { index as vehiclesIndex } from '@/routes/vehicles';
 import type { CatalogFilters, PublicVehicle } from '@/types/catalog';
@@ -67,6 +68,12 @@ function formatRangeDate(value: string): string {
         hour: 'numeric',
         minute: '2-digit',
     }).format(new Date(value.replace(' ', 'T')));
+}
+
+function currentLocalDateTime(): string {
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
 }
 
 export default function VehicleShow({
@@ -93,6 +100,7 @@ export default function VehicleShow({
     const [bookingOpen, setBookingOpen] = useState(false);
     const [selectedPickup, setSelectedPickup] = useState(filters.pickup_at);
     const [selectedReturn, setSelectedReturn] = useState(filters.return_at);
+    const minDateTime = currentLocalDateTime();
 
     const hasDateConflict = (() => {
         if (!selectedPickup || !selectedReturn) {
@@ -390,13 +398,21 @@ export default function VehicleShow({
                                             id="pickup_at"
                                             name="pickup_at"
                                             type="datetime-local"
+                                            min={minDateTime}
                                             required
                                             value={selectedPickup}
-                                            onChange={(e) =>
-                                                setSelectedPickup(
-                                                    e.target.value,
-                                                )
-                                            }
+                                            onChange={(e) => {
+                                                const nextPickup =
+                                                    e.target.value;
+                                                setSelectedPickup(nextPickup);
+                                                if (
+                                                    selectedReturn &&
+                                                    nextPickup &&
+                                                    selectedReturn <= nextPickup
+                                                ) {
+                                                    setSelectedReturn('');
+                                                }
+                                            }}
                                             aria-invalid={Boolean(
                                                 errors.pickup_at,
                                             )}
@@ -413,6 +429,7 @@ export default function VehicleShow({
                                             id="return_at"
                                             name="return_at"
                                             type="datetime-local"
+                                            min={selectedPickup || minDateTime}
                                             required
                                             value={selectedReturn}
                                             onChange={(e) =>
@@ -512,6 +529,9 @@ export default function VehicleShow({
                                             type="file"
                                             accept=".jpg,.jpeg,.png,.pdf"
                                             required
+                                            onChange={(event) =>
+                                                validateSelectedFiles(event, 5)
+                                            }
                                         />
                                         <InputError
                                             message={errors.drivers_license}
@@ -527,6 +547,9 @@ export default function VehicleShow({
                                             type="file"
                                             accept=".jpg,.jpeg,.png,.pdf"
                                             required
+                                            onChange={(event) =>
+                                                validateSelectedFiles(event, 5)
+                                            }
                                         />
                                         <InputError
                                             message={errors.secondary_id}

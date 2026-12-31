@@ -1,4 +1,4 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, usePoll } from '@inertiajs/react';
 import {
     ArrowRight,
     ArrowUpRight,
@@ -129,6 +129,7 @@ export default function StaffDashboard({
     upcomingPickups: ScheduleItem[];
     upcomingReturns: ScheduleItem[];
 }) {
+    usePoll(5000);
     const formattedToday = new Intl.DateTimeFormat(undefined, {
         weekday: 'long',
         month: 'long',

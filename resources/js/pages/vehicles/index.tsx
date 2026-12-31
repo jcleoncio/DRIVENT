@@ -29,6 +29,12 @@ type Paginator<T> = {
     total: number;
 };
 
+function currentLocalDateTime(): string {
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+}
+
 export default function VehiclesIndex({
     vehicles,
     categories,
@@ -54,6 +60,7 @@ export default function VehiclesIndex({
     const [maxPrice, setMaxPrice] = useState(filters.max_price);
     const [pickupAt, setPickupAt] = useState(filters.pickup_at);
     const [returnAt, setReturnAt] = useState(filters.return_at);
+    const minDateTime = currentLocalDateTime();
 
     function submitFilters(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
@@ -238,10 +245,15 @@ export default function VehiclesIndex({
                                 <Input
                                     id="pickup_at"
                                     type="datetime-local"
+                                    min={minDateTime}
                                     value={pickupAt}
-                                    onChange={(e) =>
-                                        setPickupAt(e.target.value)
-                                    }
+                                    onChange={(e) => {
+                                        const nextPickup = e.target.value;
+                                        setPickupAt(nextPickup);
+                                        if (returnAt && nextPickup && returnAt <= nextPickup) {
+                                            setReturnAt('');
+                                        }
+                                    }}
                                     aria-invalid={Boolean(errors.pickup_at)}
                                 />
                                 {errors.pickup_at && (
@@ -256,6 +268,7 @@ export default function VehiclesIndex({
                                 <Input
                                     id="return_at"
                                     type="datetime-local"
+                                    min={pickupAt || minDateTime}
                                     value={returnAt}
                                     onChange={(e) =>
                                         setReturnAt(e.target.value)

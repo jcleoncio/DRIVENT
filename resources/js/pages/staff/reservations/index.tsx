@@ -1,4 +1,4 @@
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, Link, router, usePoll } from '@inertiajs/react';
 import { ArrowRight, ClipboardList, RotateCcw } from 'lucide-react';
 import { useState } from 'react';
 import {
@@ -65,6 +65,7 @@ export default function StaffReservationsIndex({
     filters: { status: string };
     statuses: string[];
 }) {
+    usePoll(5000);
     const [statusFilter, setStatusFilter] = useState(filters.status || 'all');
 
     function handleStatusChange(nextStatus: string) {

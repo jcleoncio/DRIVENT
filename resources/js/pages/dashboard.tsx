@@ -1,4 +1,4 @@
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Head, Link, usePage, usePoll } from '@inertiajs/react';
 import {
     AlertTriangle,
     ArrowRight,
@@ -132,6 +132,7 @@ const FLEET_COLORS: Record<string, string> = {
 };
 
 function AdminExecutiveDashboard({ overview }: { overview: AdminOverview }) {
+    usePoll(10000);
     const { period, report, operations } = overview;
 
     const revenueChartData = [

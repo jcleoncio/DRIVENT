@@ -671,116 +671,143 @@ class ReservationWorkflowService
      */
     public function recordPayment(Reservation $reservation, User $staff, array $data): Payment
     {
-        $payment = DB::transaction(function () use ($reservation, $staff, $data): ?Payment {
-            $lockedReservation = Reservation::query()
-                ->whereKey($reservation->getKey())
-                ->lockForUpdate()
-                ->firstOrFail();
-            $amountCents = $this->decimalToMinorUnits((string) $data['amount']);
-            $kind = (string) $data['kind'];
+        $storedPath = null;
 
-            if ($kind === 'down_payment') {
-                if ($lockedReservation->status !== 'awaiting_down_payment') {
+        try {
+            $payment = DB::transaction(function () use ($reservation, $staff, $data, &$storedPath): ?Payment {
+                $lockedReservation = Reservation::query()
+                    ->whereKey($reservation->getKey())
+                    ->lockForUpdate()
+                    ->firstOrFail();
+                $amountCents = $this->decimalToMinorUnits((string) $data['amount']);
+                $kind = (string) $data['kind'];
+
+                if ($kind === 'down_payment') {
+                    if ($lockedReservation->status !== 'awaiting_down_payment') {
+                        throw ValidationException::withMessages([
+                            'payment' => 'Down payments can only be recorded for reservations awaiting payment.',
+                        ]);
+                    }
+
+                    if ($lockedReservation->down_payment_due_at === null) {
+                        throw ValidationException::withMessages([
+                            'payment' => 'This reservation has no down-payment deadline.',
+                        ]);
+                    }
+
+                    if ($lockedReservation->paymentSubmissions()->where('status', 'pending')->exists()) {
+                        throw ValidationException::withMessages([
+                            'payment' => 'A submitted payment proof is awaiting review. Review it before recording another down payment.',
+                        ]);
+                    }
+
+                    if ($lockedReservation->down_payment_due_at->lte(now())) {
+                        $this->expireLockedReservation($lockedReservation);
+
+                        return null;
+                    }
+
+                    $expectedAmountCents = $this->decimalToMinorUnits(
+                        (string) $lockedReservation->down_payment_amount_snapshot,
+                    );
+
+                    if ($this->paymentTotalMinorUnits($lockedReservation->id, 'down_payment') > 0) {
+                        throw ValidationException::withMessages([
+                            'amount' => 'A down payment has already been recorded.',
+                        ]);
+                    }
+
+                    if ($amountCents !== $expectedAmountCents) {
+                        throw ValidationException::withMessages([
+                            'amount' => 'Record the full down-payment amount shown for this reservation.',
+                        ]);
+                    }
+                } elseif ($kind === 'refund') {
+                    if ($lockedReservation->status !== 'cancelled') {
+                        throw ValidationException::withMessages([
+                            'payment' => 'Down-payment refunds can only be recorded for cancelled reservations.',
+                        ]);
+                    }
+
+                    $refundableAmountCents = $this->refundableDownPaymentMinorUnits($lockedReservation);
+
+                    if ($amountCents > $refundableAmountCents) {
+                        throw ValidationException::withMessages([
+                            'amount' => 'The refund exceeds the remaining eligible down-payment refund.',
+                        ]);
+                    }
+                } else {
                     throw ValidationException::withMessages([
-                        'payment' => 'Down payments can only be recorded for reservations awaiting payment.',
+                        'kind' => 'This payment type is not available in the current workflow.',
                     ]);
                 }
 
-                if ($lockedReservation->down_payment_due_at === null) {
-                    throw ValidationException::withMessages([
-                        'payment' => 'This reservation has no down-payment deadline.',
-                    ]);
+                $proofAttributes = [];
+                $proof = $data['proof'] ?? null;
+                if ($kind === 'refund' && $proof instanceof UploadedFile) {
+                    $path = $proof->store('refund-proofs', 'local');
+                    if (! is_string($path)) {
+                        throw new RuntimeException('Unable to store the refund proof file.');
+                    }
+                    $storedPath = $path;
+                    $proofAttributes = [
+                        'proof_disk' => 'local',
+                        'proof_path' => $path,
+                        'proof_original_name' => $proof->getClientOriginalName(),
+                        'proof_mime_type' => $proof->getClientMimeType() ?: $proof->getMimeType(),
+                    ];
                 }
 
-                if ($lockedReservation->paymentSubmissions()->where('status', 'pending')->exists()) {
-                    throw ValidationException::withMessages([
-                        'payment' => 'A submitted payment proof is awaiting review. Review it before recording another down payment.',
-                    ]);
-                }
-
-                if ($lockedReservation->down_payment_due_at->lte(now())) {
-                    $this->expireLockedReservation($lockedReservation);
-
-                    return null;
-                }
-
-                $expectedAmountCents = $this->decimalToMinorUnits(
-                    (string) $lockedReservation->down_payment_amount_snapshot,
-                );
-
-                if ($this->paymentTotalMinorUnits($lockedReservation->id, 'down_payment') > 0) {
-                    throw ValidationException::withMessages([
-                        'amount' => 'A down payment has already been recorded.',
-                    ]);
-                }
-
-                if ($amountCents !== $expectedAmountCents) {
-                    throw ValidationException::withMessages([
-                        'amount' => 'Record the full down-payment amount shown for this reservation.',
-                    ]);
-                }
-            } elseif ($kind === 'refund') {
-                if ($lockedReservation->status !== 'cancelled') {
-                    throw ValidationException::withMessages([
-                        'payment' => 'Down-payment refunds can only be recorded for cancelled reservations.',
-                    ]);
-                }
-
-                $refundableAmountCents = $this->refundableDownPaymentMinorUnits($lockedReservation);
-
-                if ($amountCents > $refundableAmountCents) {
-                    throw ValidationException::withMessages([
-                        'amount' => 'The refund exceeds the remaining eligible down-payment refund.',
-                    ]);
-                }
-            } else {
-                throw ValidationException::withMessages([
-                    'kind' => 'This payment type is not available in the current workflow.',
-                ]);
-            }
-
-            $payment = $lockedReservation->payments()->create([
-                'recorded_by' => $staff->id,
-                'kind' => $kind,
-                'method' => $data['method'],
-                'amount' => $this->minorUnitsToDecimal($amountCents),
-                'reference' => $data['reference'] ?? null,
-                'notes' => $data['notes'] ?? null,
-                'paid_at' => now(),
-            ]);
-
-            if ($kind === 'down_payment') {
-                $lockedReservation->update([
-                    'status' => 'confirmed',
-                    'acted_by' => $staff->id,
-                ]);
-
-                $this->recordStatusChange(
-                    $lockedReservation,
-                    'awaiting_down_payment',
-                    'confirmed',
-                    $staff,
-                    'Staff recorded the full down payment.',
-                );
-            }
-
-            $this->recordAudit(
-                $staff,
-                $kind === 'refund' ? 'reservation.refund_recorded' : 'reservation.payment_recorded',
-                $payment,
-                null,
-                [
-                    'reservation_id' => $lockedReservation->id,
+                $payment = $lockedReservation->payments()->create([
+                    'recorded_by' => $staff->id,
                     'kind' => $kind,
-                    'method' => $payment->method,
-                    'amount' => $payment->amount,
-                    'reference' => $payment->reference,
-                    'status' => $lockedReservation->fresh()->status,
-                ],
-            );
+                    'method' => $data['method'],
+                    'amount' => $this->minorUnitsToDecimal($amountCents),
+                    'reference' => $data['reference'] ?? null,
+                    'notes' => $data['notes'] ?? null,
+                    ...$proofAttributes,
+                    'paid_at' => now(),
+                ]);
 
-            return $payment;
-        });
+                if ($kind === 'down_payment') {
+                    $lockedReservation->update([
+                        'status' => 'confirmed',
+                        'acted_by' => $staff->id,
+                    ]);
+
+                    $this->recordStatusChange(
+                        $lockedReservation,
+                        'awaiting_down_payment',
+                        'confirmed',
+                        $staff,
+                        'Staff recorded the full down payment.',
+                    );
+                }
+
+                $this->recordAudit(
+                    $staff,
+                    $kind === 'refund' ? 'reservation.refund_recorded' : 'reservation.payment_recorded',
+                    $payment,
+                    null,
+                    [
+                        'reservation_id' => $lockedReservation->id,
+                        'kind' => $kind,
+                        'method' => $payment->method,
+                        'amount' => $payment->amount,
+                        'reference' => $payment->reference,
+                        'status' => $lockedReservation->fresh()->status,
+                    ],
+                );
+
+                return $payment;
+            });
+        } catch (Throwable $exception) {
+            if ($storedPath !== null) {
+                Storage::disk('local')->delete($storedPath);
+            }
+
+            throw $exception;
+        }
 
         if ($payment === null) {
             throw ValidationException::withMessages([
@@ -1462,6 +1489,7 @@ class ReservationWorkflowService
                 'verified_by' => $staff->id,
                 'verified_at' => now(),
                 'rejection_reason' => $verificationStatus === 'rejected' ? $reason : null,
+                'verification_note' => $verificationStatus === 'verified' ? $reason : null,
             ]);
 
             $this->recordAudit(

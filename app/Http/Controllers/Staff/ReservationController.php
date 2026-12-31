@@ -65,7 +65,7 @@ class ReservationController extends Controller
             'customer:id,name,email',
             'customer.customerProfile:user_id,phone,date_of_birth,address',
             'vehicle:id,name,make,model,year,plate_number,current_mileage',
-            'documents:id,reservation_id,uploaded_by,document_type,original_name,mime_type,size_bytes,verification_status,expires_at,verified_by,verified_at,rejection_reason',
+            'documents:id,reservation_id,uploaded_by,document_type,original_name,mime_type,size_bytes,verification_status,expires_at,verified_by,verified_at,rejection_reason,verification_note',
             'documents.verifiedBy:id,name',
             'statusHistory.changedBy:id,name',
             'payments.recordedBy:id,name',
@@ -126,6 +126,7 @@ class ReservationController extends Controller
                     'verified_by' => $document->verifiedBy?->name,
                     'verified_at' => $document->verified_at?->toDateTimeString(),
                     'rejection_reason' => $document->rejection_reason,
+                    'verification_note' => $document->verification_note,
                     'download_url' => route('reservation-documents.show', $document),
                 ])->all(),
                 'status_history' => $reservation->statusHistory->map(fn ($history): array => [
@@ -142,6 +143,8 @@ class ReservationController extends Controller
                     'amount' => $payment->amount,
                     'reference' => $payment->reference,
                     'notes' => $payment->notes,
+                    'proof_url' => $payment->proof_path !== null ? route('payment-proofs.show', $payment) : null,
+                    'proof_mime_type' => $payment->proof_mime_type,
                     'paid_at' => $payment->paid_at->toDateTimeString(),
                     'recorded_by' => $payment->recordedBy->name,
                 ])->all(),
@@ -462,6 +465,16 @@ class ReservationController extends Controller
                 $zip->addFile(
                     $localDisk->path($submission->path),
                     "payment-proofs/{$submission->id}_{$submission->method}_{$submission->original_name}",
+                );
+            }
+        }
+
+        foreach ($reservation->payments as $payment) {
+            if ($payment->proof_disk === 'local' && is_string($payment->proof_path) && $localDisk->exists($payment->proof_path)) {
+                $name = $payment->proof_original_name ?? basename($payment->proof_path);
+                $zip->addFile(
+                    $localDisk->path($payment->proof_path),
+                    "refund-proofs/{$payment->id}_{$payment->method}_{$name}",
                 );
             }
         }

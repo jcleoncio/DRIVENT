@@ -1,4 +1,4 @@
-import { Form, Head, Link } from '@inertiajs/react';
+import { Form, Head, Link, usePoll } from '@inertiajs/react';
 import {
     ArrowLeft,
     Ban,
@@ -23,9 +23,10 @@ import {
     Wallet,
     XCircle,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
+import { validateSelectedFiles } from '@/lib/file-validation';
 import {
     approve as approveReservation,
     approvePaymentSubmission,
@@ -95,6 +96,7 @@ type ReservationDocument = {
     verified_by: string | null;
     verified_at: string | null;
     rejection_reason: string | null;
+    verification_note: string | null;
     download_url: string;
 };
 
@@ -156,6 +158,8 @@ type ReservationDetail = {
         amount: string;
         reference: string | null;
         notes: string | null;
+        proof_url: string | null;
+        proof_mime_type: string | null;
         paid_at: string;
         recorded_by: string;
     }[];
@@ -257,6 +261,7 @@ export default function StaffReservationShow({
     securityDepositHeldAmount: string;
     outstandingChargeAmount: string;
 }) {
+    usePoll(5000);
     const [activeModal, setActiveModal] = useState<ActiveModal>(null);
     const [docModal, setDocModal] = useState<{
         document: ReservationDocument;
@@ -277,6 +282,80 @@ export default function StaffReservationShow({
 
     const pickupEvent = reservation.rental_events.find(
         (event) => event.event_type === 'pickup',
+    );
+    const pendingDocsCount = reservation.documents.filter(
+        (doc) => doc.verification_status === 'pending',
+    ).length;
+    const paymentsCount =
+        reservation.payments.length + reservation.payment_submissions.length;
+    const pendingProofsCount = reservation.payment_submissions.filter(
+        (sub) => sub.status === 'pending',
+    ).length;
+    const inspectionsCount =
+        reservation.rental_events.length + reservation.charges.length;
+    const historyCount = reservation.status_history.length;
+    const messagesCount = reservation.messages.length;
+
+    const seenStorageKey = `drivent_staff_res_seen_${reservation.id}`;
+    const [activeTab, setActiveTab] = useState('overview');
+    const [seenCounts, setSeenCounts] = useState<Record<string, number>>(() => {
+        if (typeof window === 'undefined') {
+            return {};
+        }
+
+        try {
+            const raw = window.localStorage.getItem(seenStorageKey);
+            return raw ? (JSON.parse(raw) as Record<string, number>) : {};
+        } catch {
+            return {};
+        }
+    });
+
+    const tabTotals: Record<string, number> = {
+        overview: pendingDocsCount,
+        payments: paymentsCount,
+        inspections: inspectionsCount,
+        history: historyCount,
+        messages: messagesCount,
+    };
+
+    useEffect(() => {
+        const currentForActive = tabTotals[activeTab] ?? 0;
+        if ((seenCounts[activeTab] ?? -1) === currentForActive) {
+            return;
+        }
+
+        const next = {
+            ...seenCounts,
+            [activeTab]: currentForActive,
+        };
+        setSeenCounts(next);
+
+        try {
+            window.localStorage.setItem(seenStorageKey, JSON.stringify(next));
+        } catch {
+            // Ignore storage quota errors
+        }
+    }, [
+        activeTab,
+        pendingDocsCount,
+        paymentsCount,
+        inspectionsCount,
+        historyCount,
+        messagesCount,
+        seenStorageKey,
+    ]);
+
+    const unreadDocs = Math.max(0, pendingDocsCount - (seenCounts.overview ?? 0));
+    const unreadPayments = Math.max(0, paymentsCount - (seenCounts.payments ?? 0));
+    const unreadInspections = Math.max(
+        0,
+        inspectionsCount - (seenCounts.inspections ?? 0),
+    );
+    const unreadHistory = Math.max(0, historyCount - (seenCounts.history ?? 0));
+    const unreadMessages = Math.max(
+        0,
+        messagesCount - (seenCounts.messages ?? 0),
     );
     const canShowPaymentModal =
         canRecordDownPayment || Number(refundableDownPaymentAmount) > 0;
@@ -567,25 +646,87 @@ export default function StaffReservationShow({
                     />
                 </div>
 
-                <Tabs defaultValue="overview">
-                    <TabsList>
-                        <TabsTrigger value="overview">
-                            Overview &amp; Documents
+                <Tabs
+                    value={activeTab}
+                    onValueChange={setActiveTab}
+                    className="w-full"
+                >
+                    <TabsList className="grid h-auto w-full grid-cols-2 gap-1 rounded-xl p-1 sm:grid-cols-5">
+                        <TabsTrigger
+                            value="overview"
+                            className="w-full justify-center py-2"
+                        >
+                            <span>Overview &amp; Docs</span>
+                            {unreadDocs > 0 && (
+                                <span className="inline-flex h-5 min-w-5 items-center justify-center gap-1 rounded-full bg-amber-500/15 px-1.5 text-[11px] font-semibold text-amber-700 tabular-nums dark:text-amber-300">
+                                    <span className="size-1.5 rounded-full bg-amber-500" />
+                                    {unreadDocs}
+                                </span>
+                            )}
                         </TabsTrigger>
-                        <TabsTrigger value="payments">
-                            Payments &amp; Proofs (
-                            {reservation.payments.length +
-                                reservation.payment_submissions.length}
-                            )
+
+                        <TabsTrigger
+                            value="payments"
+                            className="w-full justify-center py-2"
+                        >
+                            <span>Payments &amp; Proofs</span>
+                            {unreadPayments > 0 && (
+                                <span
+                                    className={
+                                        pendingProofsCount > 0
+                                            ? 'inline-flex h-5 min-w-5 items-center justify-center gap-1 rounded-full bg-amber-500/15 px-1.5 text-[11px] font-semibold text-amber-700 tabular-nums dark:text-amber-300'
+                                            : 'inline-flex h-5 min-w-5 items-center justify-center gap-1 rounded-full bg-foreground/10 px-1.5 text-[11px] font-semibold text-foreground/80 tabular-nums'
+                                    }
+                                >
+                                    <span
+                                        className={
+                                            pendingProofsCount > 0
+                                                ? 'size-1.5 rounded-full bg-amber-500'
+                                                : 'size-1.5 rounded-full bg-foreground/60'
+                                        }
+                                    />
+                                    {unreadPayments}
+                                </span>
+                            )}
                         </TabsTrigger>
-                        <TabsTrigger value="inspections">
-                            Inspections &amp; Charges
+
+                        <TabsTrigger
+                            value="inspections"
+                            className="w-full justify-center py-2"
+                        >
+                            <span>Inspections</span>
+                            {unreadInspections > 0 && (
+                                <span className="inline-flex h-5 min-w-5 items-center justify-center gap-1 rounded-full bg-foreground/10 px-1.5 text-[11px] font-semibold text-foreground/80 tabular-nums">
+                                    <span className="size-1.5 rounded-full bg-foreground/60" />
+                                    {unreadInspections}
+                                </span>
+                            )}
                         </TabsTrigger>
-                        <TabsTrigger value="history">
-                            Status History
+
+                        <TabsTrigger
+                            value="history"
+                            className="w-full justify-center py-2"
+                        >
+                            <span>Status History</span>
+                            {unreadHistory > 0 && (
+                                <span className="inline-flex h-5 min-w-5 items-center justify-center gap-1 rounded-full bg-foreground/10 px-1.5 text-[11px] font-semibold text-foreground/80 tabular-nums">
+                                    <span className="size-1.5 rounded-full bg-foreground/60" />
+                                    {unreadHistory}
+                                </span>
+                            )}
                         </TabsTrigger>
-                        <TabsTrigger value="messages">
-                            Messages ({reservation.messages.length})
+
+                        <TabsTrigger
+                            value="messages"
+                            className="col-span-2 w-full justify-center py-2 sm:col-span-1"
+                        >
+                            <span>Messages</span>
+                            {unreadMessages > 0 && (
+                                <span className="inline-flex h-5 min-w-5 items-center justify-center gap-1 rounded-full bg-primary px-1.5 text-[11px] font-semibold text-primary-foreground tabular-nums">
+                                    <span className="size-1.5 rounded-full bg-emerald-400" />
+                                    {unreadMessages}
+                                </span>
+                            )}
                         </TabsTrigger>
                     </TabsList>
 
@@ -780,6 +921,12 @@ export default function StaffReservationShow({
                                                     {document.rejection_reason}
                                                 </p>
                                             )}
+                                            {document.verification_note && (
+                                                <p className="text-xs text-muted-foreground">
+                                                    Note:{' '}
+                                                    {document.verification_note}
+                                                </p>
+                                            )}
                                         </div>
 
                                         <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
@@ -869,11 +1016,14 @@ export default function StaffReservationShow({
                                             <TableRow>
                                                 <TableHead>Kind</TableHead>
                                                 <TableHead>Method</TableHead>
-                                                <TableHead>Reference</TableHead>
+                                                <TableHead>Reference / Notes</TableHead>
                                                 <TableHead>Recorded By</TableHead>
                                                 <TableHead>Date</TableHead>
                                                 <TableHead className="text-right">
                                                     Amount
+                                                </TableHead>
+                                                <TableHead className="text-right">
+                                                    Proof
                                                 </TableHead>
                                             </TableRow>
                                         </TableHeader>
@@ -893,9 +1043,18 @@ export default function StaffReservationShow({
                                                                 ' ',
                                                             )}
                                                         </TableCell>
-                                                        <TableCell className="font-mono text-xs text-muted-foreground">
-                                                            {payment.reference ??
-                                                                '—'}
+                                                        <TableCell className="text-xs text-muted-foreground">
+                                                            <div className="font-mono">
+                                                                {payment.reference ??
+                                                                    '—'}
+                                                            </div>
+                                                            {payment.notes && (
+                                                                <div className="mt-0.5 max-w-xs whitespace-normal text-foreground/80">
+                                                                    {
+                                                                        payment.notes
+                                                                    }
+                                                                </div>
+                                                            )}
                                                         </TableCell>
                                                         <TableCell className="text-muted-foreground">
                                                             {
@@ -908,6 +1067,49 @@ export default function StaffReservationShow({
                                                         <TableCell className="text-right font-medium tabular-nums">
                                                             {formatPeso(
                                                                 payment.amount,
+                                                            )}
+                                                        </TableCell>
+                                                        <TableCell className="text-right">
+                                                            {payment.proof_url ? (
+                                                                <div className="flex justify-end gap-1">
+                                                                    <Button
+                                                                        type="button"
+                                                                        size="sm"
+                                                                        variant="outline"
+                                                                        onClick={() =>
+                                                                            setPreviewFile(
+                                                                                {
+                                                                                    title: `Refund Proof · #${payment.id}`,
+                                                                                    inlineUrl: `${payment.proof_url}?inline=1`,
+                                                                                    downloadUrl:
+                                                                                        payment.proof_url!,
+                                                                                    isPdf:
+                                                                                        payment.proof_mime_type ===
+                                                                                        'application/pdf',
+                                                                                },
+                                                                            )
+                                                                        }
+                                                                    >
+                                                                        <Eye className="size-3.5" />
+                                                                    </Button>
+                                                                    <Button
+                                                                        asChild
+                                                                        size="sm"
+                                                                        variant="outline"
+                                                                    >
+                                                                        <a
+                                                                            href={
+                                                                                payment.proof_url
+                                                                            }
+                                                                        >
+                                                                            <Download className="size-3.5" />
+                                                                        </a>
+                                                                    </Button>
+                                                                </div>
+                                                            ) : (
+                                                                <span className="text-xs text-muted-foreground">
+                                                                    —
+                                                                </span>
                                                             )}
                                                         </TableCell>
                                                     </TableRow>
@@ -1362,9 +1564,19 @@ export default function StaffReservationShow({
                                                 <Textarea
                                                     name="body"
                                                     rows={2}
-                                                    placeholder="Write a message to the customer..."
+                                                    placeholder="Write a message to the customer... (Press Enter to send)"
                                                     required
                                                     maxLength={2000}
+                                                    onKeyDown={(event) => {
+                                                        if (
+                                                            event.key ===
+                                                                'Enter' &&
+                                                            !event.shiftKey
+                                                        ) {
+                                                            event.preventDefault();
+                                                            event.currentTarget.form?.requestSubmit();
+                                                        }
+                                                    }}
                                                 />
                                                 <InputError
                                                     message={errors.body}
@@ -1798,6 +2010,23 @@ export default function StaffReservationShow({
                                     />
                                     <InputError message={errors.notes} />
                                 </div>
+                                {isRefund && (
+                                    <div className="grid gap-1.5">
+                                        <Label htmlFor="refund-proof">
+                                            Refund receipt / proof (optional · JPG, PNG, PDF max 5 MB)
+                                        </Label>
+                                        <Input
+                                            id="refund-proof"
+                                            name="proof"
+                                            type="file"
+                                            accept=".jpg,.jpeg,.png,.pdf"
+                                            onChange={(event) =>
+                                                validateSelectedFiles(event, 5)
+                                            }
+                                        />
+                                        <InputError message={errors.proof} />
+                                    </div>
+                                )}
                                 <InputError message={errors.payment} />
                                 <DialogFooter>
                                     <Button
@@ -1929,8 +2158,21 @@ export default function StaffReservationShow({
                                         accept="image/jpeg,image/png,image/webp"
                                         multiple
                                         required
+                                        onChange={(event) =>
+                                            validateSelectedFiles(event, 10)
+                                        }
                                     />
                                     <InputError message={errors.photos} />
+                                    {Object.entries(errors)
+                                        .filter(([field]) =>
+                                            field.startsWith('photos.'),
+                                        )
+                                        .map(([field, message]) => (
+                                            <InputError
+                                                key={field}
+                                                message={message}
+                                            />
+                                        ))}
                                 </div>
 
                                 {Number(balanceDueAmount) > 0 && (
@@ -2174,8 +2416,21 @@ export default function StaffReservationShow({
                                             accept="image/jpeg,image/png,image/webp"
                                             multiple
                                             required
+                                            onChange={(event) =>
+                                                validateSelectedFiles(event, 10)
+                                            }
                                         />
                                         <InputError message={errors.photos} />
+                                        {Object.entries(errors)
+                                            .filter(([field]) =>
+                                                field.startsWith('photos.'),
+                                            )
+                                            .map(([field, message]) => (
+                                                <InputError
+                                                    key={field}
+                                                    message={message}
+                                                />
+                                            ))}
                                     </div>
 
                                     <div className="grid gap-3 rounded-lg border p-3">

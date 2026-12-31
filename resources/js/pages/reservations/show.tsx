@@ -1,4 +1,4 @@
-import { Form, Head, Link, router } from '@inertiajs/react';
+import { Form, Head, Link, router, usePoll } from '@inertiajs/react';
 import {
     ArrowLeft,
     Ban,
@@ -59,6 +59,7 @@ import {
     TableRow,
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
+import { validateSelectedFiles } from '@/lib/file-validation';
 import { cn } from '@/lib/utils';
 
 type ReservationDetail = {
@@ -73,6 +74,8 @@ type ReservationDetail = {
     security_deposit_snapshot: string;
     down_payment_due_at: string | null;
     down_payment_paid_amount: string;
+    balance_due_amount?: string;
+    security_deposit_due_amount?: string;
     refundable_down_payment_amount: string;
     vehicle: {
         id: number;
@@ -89,6 +92,7 @@ type ReservationDetail = {
         verification_status: string;
         expires_at: string | null;
         rejection_reason: string | null;
+        verification_note: string | null;
         download_url: string;
     }[];
     status_history: {
@@ -104,6 +108,9 @@ type ReservationDetail = {
         method: string;
         amount: string;
         reference: string | null;
+        notes: string | null;
+        proof_url: string | null;
+        proof_mime_type: string | null;
         paid_at: string;
     }[];
     payment_submissions: {
@@ -175,6 +182,7 @@ export default function ReservationShow({
     alternativeVehicles?: AlternativeVehicle[];
     paymentChannels: PaymentChannel[];
 }) {
+    usePoll(5000);
     const [proofOpen, setProofOpen] = useState(false);
     const [cancelOpen, setCancelOpen] = useState(false);
     const [changeModalOpen, setChangeModalOpen] = useState(false);
@@ -349,20 +357,46 @@ export default function ReservationShow({
                     />
                 </div>
 
-                {reservation.status === 'awaiting_down_payment' && (
+                {(reservation.status === 'awaiting_down_payment' ||
+                    reservation.status === 'confirmed') && (
                     <Card>
                         <CardHeader>
                             <CardTitle className="text-base">
-                                Down-Payment Transfer Instructions
+                                {reservation.status === 'awaiting_down_payment'
+                                    ? 'Down-Payment Transfer Instructions'
+                                    : 'Pickup Balance & Security Deposit Payment Options'}
                             </CardTitle>
                             <CardDescription>
-                                Amount due:{' '}
-                                {formatPeso(
-                                    reservation.down_payment_amount_snapshot,
+                                {reservation.status === 'awaiting_down_payment' ? (
+                                    <>
+                                        Amount due:{' '}
+                                        {formatPeso(
+                                            reservation.down_payment_amount_snapshot,
+                                        )}
+                                        {reservation.down_payment_due_at
+                                            ? ` · Due by ${reservation.down_payment_due_at}`
+                                            : ''}
+                                    </>
+                                ) : (
+                                    <>
+                                        Remaining balance:{' '}
+                                        {formatPeso(
+                                            reservation.balance_due_amount ??
+                                                Number(reservation.rental_fee) -
+                                                    Number(
+                                                        reservation.down_payment_paid_amount,
+                                                    ),
+                                        )}{' '}
+                                        · Security deposit:{' '}
+                                        {formatPeso(
+                                            reservation.security_deposit_due_amount ??
+                                                reservation.security_deposit_snapshot,
+                                        )}{' '}
+                                        (Payable via Cash, GCash, or Bank
+                                        Transfer at pickup — share your
+                                        reference number with staff)
+                                    </>
                                 )}
-                                {reservation.down_payment_due_at
-                                    ? ` · Due by ${reservation.down_payment_due_at}`
-                                    : ''}
                             </CardDescription>
                         </CardHeader>
                         <CardContent className="grid gap-4">
@@ -562,6 +596,12 @@ export default function ReservationShow({
                                                 {document.rejection_reason}
                                             </p>
                                         )}
+                                        {document.verification_note && (
+                                            <p className="text-xs text-muted-foreground">
+                                                Note:{' '}
+                                                {document.verification_note}
+                                            </p>
+                                        )}
                                     </div>
                                     <Button asChild size="sm" variant="outline">
                                         <a href={document.download_url}>
@@ -586,9 +626,13 @@ export default function ReservationShow({
                                         <TableRow>
                                             <TableHead>Kind</TableHead>
                                             <TableHead>Method</TableHead>
+                                            <TableHead>Reference / Notes</TableHead>
                                             <TableHead>Date</TableHead>
                                             <TableHead className="text-right">
                                                 Amount
+                                            </TableHead>
+                                            <TableHead className="text-right">
+                                                Receipt
                                             </TableHead>
                                         </TableRow>
                                     </TableHeader>
@@ -607,11 +651,44 @@ export default function ReservationShow({
                                                         ' ',
                                                     )}
                                                 </TableCell>
+                                                <TableCell className="text-xs text-muted-foreground">
+                                                    <div className="font-mono">
+                                                        {payment.reference ??
+                                                            '—'}
+                                                    </div>
+                                                    {payment.notes && (
+                                                        <div className="mt-0.5 max-w-xs whitespace-normal text-foreground/80">
+                                                            {payment.notes}
+                                                        </div>
+                                                    )}
+                                                </TableCell>
                                                 <TableCell className="text-xs text-muted-foreground tabular-nums">
                                                     {payment.paid_at}
                                                 </TableCell>
                                                 <TableCell className="text-right font-medium tabular-nums">
                                                     {formatPeso(payment.amount)}
+                                                </TableCell>
+                                                <TableCell className="text-right">
+                                                    {payment.proof_url ? (
+                                                        <Button
+                                                            asChild
+                                                            size="sm"
+                                                            variant="outline"
+                                                        >
+                                                            <a
+                                                                href={
+                                                                    payment.proof_url
+                                                                }
+                                                            >
+                                                                <Download className="mr-1.5 size-3.5" />
+                                                                Receipt
+                                                            </a>
+                                                        </Button>
+                                                    ) : (
+                                                        <span className="text-xs text-muted-foreground">
+                                                            —
+                                                        </span>
+                                                    )}
                                                 </TableCell>
                                             </TableRow>
                                         ))}
@@ -729,9 +806,18 @@ export default function ReservationShow({
                                         <Textarea
                                             name="body"
                                             rows={2}
-                                            placeholder="Write a message to staff..."
+                                            placeholder="Write a message to staff... (Press Enter to send)"
                                             required
                                             maxLength={2000}
+                                            onKeyDown={(event) => {
+                                                if (
+                                                    event.key === 'Enter' &&
+                                                    !event.shiftKey
+                                                ) {
+                                                    event.preventDefault();
+                                                    event.currentTarget.form?.requestSubmit();
+                                                }
+                                            }}
                                         />
                                         <InputError message={errors.body} />
                                     </div>
@@ -902,6 +988,9 @@ export default function ReservationShow({
                                         type="file"
                                         accept=".jpg,.jpeg,.png,.pdf"
                                         required
+                                        onChange={(event) =>
+                                            validateSelectedFiles(event, 5)
+                                        }
                                     />
                                     <InputError message={errors.proof} />
                                 </div>

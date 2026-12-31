@@ -42,6 +42,7 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
+import { validateSelectedFiles } from '@/lib/file-validation';
 import {
     destroy as destroyVehicle,
     index as vehiclesIndex,
@@ -988,11 +989,18 @@ export default function VehicleManagementIndex({
                                 onChange={(event) =>
                                     form.setData(
                                         'photos',
-                                        Array.from(event.target.files ?? []),
+                                        validateSelectedFiles(event, 2),
                                     )
                                 }
                             />
                             <InputError message={form.errors.photos} />
+                            {Object.entries(form.errors)
+                                .filter(([field]) =>
+                                    field.startsWith('photos.'),
+                                )
+                                .map(([field, message]) => (
+                                    <InputError key={field} message={message} />
+                                ))}
                         </div>
 
                         <DialogFooter className="pt-2">

@@ -6,6 +6,7 @@ use App\Http\Controllers\Admin\StaffAccountController;
 use App\Http\Controllers\Admin\VehicleCategoryController;
 use App\Http\Controllers\Customer\ReservationController as CustomerReservationController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\PaymentProofController;
 use App\Http\Controllers\PaymentSubmissionProofController;
 use App\Http\Controllers\PublicVehicleController;
 use App\Http\Controllers\RentalEventPhotoController;
@@ -30,6 +31,10 @@ Route::middleware(['auth'])->get(
     'payment-submission-proofs/{paymentSubmission}',
     [PaymentSubmissionProofController::class, 'show'],
 )->name('payment-submission-proofs.show');
+Route::middleware(['auth'])->get(
+    'payment-proofs/{payment}',
+    [PaymentProofController::class, 'show'],
+)->name('payment-proofs.show');
 Route::middleware(['auth'])->get(
     'rental-event-photos/{rentalEventPhoto}',
     [RentalEventPhotoController::class, 'show'],
